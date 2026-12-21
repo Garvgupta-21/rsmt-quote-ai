@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: rsmt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rsmt
+      POSTGRES_PASSWORD: rsmt_dev_password
+      POSTGRES_DB: rsmt_quote_ai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rsmt -d rsmt_quote_ai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: rsmt-redis
+    restart: unless-stopped
+    # BullMQ requires noeviction so queued jobs are never silently dropped if RAM fills up.
+    # appendonly yes writes every job to disk so queues survive container restarts.
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  redisdata:
