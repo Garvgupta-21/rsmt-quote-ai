@@ -52,3 +52,12 @@ Customer (PDF / Excel / Email)
 | **PostgreSQL (`pgvector` + `pg_trgm`)** | Primary relational store + vector similarity + trigram fuzzy text search.                                                                                                                  | One ACID database holds transactional quote/money tables AND hybrid semantic+keyword catalog search without needing a separate vector DB. |
 | **Redis + BullMQ**                      | Job queue with retries, backoff, and deduplication.                                                                                                                                        | Prevents HTTP timeouts and respects Gemini free-tier RPM/TPM limits.                                                                      |
 | **LLM Adapter**                         | Thin swappable interface (`extractRfqLines`, `embedText`) backed by Gemini free tier.                                                                                                      | Keeps vendor SDK (`@google/genai`) isolated behind one boundary so switching providers later touches one file.                            |
+
+---
+
+## 3. Who Uses What (And Why Nobody Waits Synchronously)
+
+- **Customer (Builder / Site Engineer):** Does **not** wait on `apps/web` for AI parsing, GST math, or manager approval. They simply email or send their PDF/Excel BOQ and go back to their site.
+- **Internal Sales Engineer & Manager (`apps/web`):** `apps/web` is our company's internal dashboard. Because `apps/api` saves uploaded RFQs in ~50ms and hands slow PDF parsing + Gemini free-tier API calls to `apps/worker` via Redis/BullMQ, a sales engineer can upload 10 customer RFQs in seconds without browser timeouts (`504`) or Gemini rate-limit crashes (`429`), and then review the parsed lines as they become ready.
+
+> **Revision Note:** See [hybrid-search-and-llm.md](file:///Users/garvgupta/Downloads/Projects/rsmt-quote-ai/docs/concepts/hybrid-search-and-llm.md) for a plain-English breakdown of how Gemini (stateless), `pgvector`, `pg_trgm` (with the `4/7 = 0.57` trigram math example), and `packages/core` work together.
