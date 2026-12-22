@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "glossary.md",
+                "file": "phases/phase-1.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "glossary"
+              "title": "phase-1"
             }
           }
         ]
@@ -190,23 +190,23 @@
   },
   "active": "f8df49fd9f109fb7",
   "lastOpenFiles": [
-    "risk-register.md",
-    "glossary.md",
-    "notes/phase-1-study-notes.md",
+    "phases/phase-0.md",
     "phases/phase-1.md",
-    "notes",
+    "notes/phase-1-study-notes.md",
     "concepts/hybrid-search-and-llm.md",
-    "concepts",
-    "architecture.md",
     "decisions/phase-1.md",
-    "state-machine.md",
-    "spec-dictionary.md",
     "decisions/phase-0d.md",
+    "architecture.md",
+    "state-machine.md",
+    "glossary.md",
+    "notes",
+    "concepts",
+    "risk-register.md",
+    "spec-dictionary.md",
     "Spec Provenance.md",
     "Untitled.canvas",
     "Untitled.base",
     "2026-12-19.md",
-    "phases/phase-0.md",
     "pgvector.md",
     "Integer Paise.md"
   ]
