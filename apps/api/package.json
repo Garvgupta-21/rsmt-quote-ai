@@ -2,5 +2,22 @@
   "name": "@rsmt/api",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@rsmt/db": "workspace:*",
+    "@rsmt/shared": "workspace:*",
+    "express": "^4.21.2",
+    "ioredis": "^5.6.0",
+    "pg": "^8.14.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/pg": "^8.11.11"
+  }
 }
