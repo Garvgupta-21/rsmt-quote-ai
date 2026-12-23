@@ -82,3 +82,15 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **Redis (`noeviction` + `AOF`)** | In-memory job queue store configured to never drop queued jobs when full (`noeviction`) and to log every job to disk (`AOF`). |
 | **`AsyncLocalStorage`** | Node.js request-scoped context storage that carries `requestId` across `async/await` calls so every log line includes it automatically. |
 | **[[LLM Adapter]]** | A thin swappable interface wrapping the AI provider (`@google/genai` Gemini free tier) so business logic never depends on one vendor SDK. |
+
+---
+
+## 6. User Roles & Access Control (Phase 2)
+
+| Role / Term | Plain-English Definition |
+| :--- | :--- |
+| **RBAC (Role-Based Access Control)** | Security system where users are assigned a role (`SALES`, `ENGINEER`, `MANAGER`, `ADMIN`), and each route checks a specific permission (like `quote:approve`) before running. |
+| **`SALES`** | Commercial user who uploads RFQs (`rfq:upload`), sends customer clarifications (`clarification:send`), and drafts price quotes (`quote:draft`). |
+| **`ENGINEER`** | Technical user who uploads RFQs (`rfq:upload`), confirms engineering specs (`spec:confirm`), sends technical clarifications, and confirms catalog SKU matches (`match:confirm`). |
+| **`MANAGER`** | Approver who reviews and approves/rejects quotes (`quote:approve`) and reads audit logs (`audit:read`)—never allowed to approve a quote they created themselves. |
+| **`ADMIN`** | System maintainer who edits catalog items (`catalog:edit`), updates HSN tax codes (`hsn:edit`), manages user roles (`user:manage`), and reads audit logs. |

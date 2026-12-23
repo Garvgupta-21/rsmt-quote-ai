@@ -1,7 +1,7 @@
 # RFQ & Quotation State Machine
 
 All state transitions are enforced by deterministic code in `packages/core` and persisted in PostgreSQL inside transactions.
-**Rule:** The LLM **never** triggers a state transition. Only `system` (deterministic worker/API code), `sales`, or `manager` can move states.
+**Rule:** The LLM **never** triggers a state transition. Only `system` (deterministic worker/API code), `SALES`, `ENGINEER`, `MANAGER`, or `ADMIN` (per RBAC permissions) can move states.
 
 ---
 
@@ -12,8 +12,8 @@ All state transitions are enforced by deterministic code in `packages/core` and 
 | `received` | Raw email/PDF/Excel saved in DB; extraction job enqueued. |
 | `parsing` | Worker is extracting text and calling the LLM adapter for structured line items. |
 | `needs_clarification` | One or more line items have `missing`, `conflicting`, or ambiguous product families (e.g., `"500 anchor bolt"` or `"200 beam forming support"`). |
-| `ready_for_review` | All lines are parsed (or clarified) and matched to candidate SKUs; waiting for sales engineer review. |
-| `in_review` | Sales engineer has confirmed specs, SKU matches, HSN codes, and unit prices. |
+| `ready_for_review` | All lines are parsed (or clarified) and matched to candidate SKUs; waiting for `ENGINEER` / `SALES` review. |
+| `in_review` | `ENGINEER` has confirmed specs and SKU matches; `SALES` sets HSN/unit prices and drafts the quote. |
 | `quoted` | At least one Quotation Version has been created and approved. |
 | `cancelled` | Customer withdrew the RFQ or it was closed as invalid/duplicate. |
 | `failed` | Unrecoverable technical error after max retries (e.g., corrupted unreadable file). |
@@ -26,12 +26,12 @@ All state transitions are enforced by deterministic code in `packages/core` and 
 | `parsing` | `needs_clarification` | `system` | Any line has missing required specs, conflicts, or unknown product family. |
 | `parsing` | `ready_for_review` | `system` | All lines have required specs and candidate catalog matches. |
 | `parsing` | `failed` | `system` | File unreadable or job failed past max retries. |
-| `failed` | `parsing` | `sales` | Manual retry after fixing/re-uploading input. |
-| `needs_clarification` | `parsing` | `sales` | Customer replies with missing details; re-runs extraction/rules. |
-| `needs_clarification` | `ready_for_review` | `sales` | Sales manually fills/confirms missing specs on behalf of customer. |
-| `ready_for_review` | `in_review` | `sales` | Sales confirms specs, catalog SKU, HSN code, and prices. |
+| `failed` | `parsing` | `SALES`, `ENGINEER` | Manual retry after fixing/re-uploading input. |
+| `needs_clarification` | `parsing` | `SALES`, `ENGINEER` | Customer replies with missing details; re-runs extraction/rules. |
+| `needs_clarification` | `ready_for_review` | `ENGINEER` | Engineer manually fills/confirms missing specs on behalf of customer. |
+| `ready_for_review` | `in_review` | `ENGINEER`, `SALES` | `ENGINEER` confirms specs & catalog SKU (`spec:confirm`, `match:confirm`); `SALES` prepares quote pricing. |
 | `in_review` | `quoted` | `system` | Triggered when a linked Quote Version reaches `approved`. |
-| `received` / `parsing` / `needs_clarification` / `ready_for_review` / `in_review` | `cancelled` | `sales`, `manager` | Customer cancels or RFQ is spam/duplicate. |
+| `received` / `parsing` / `needs_clarification` / `ready_for_review` / `in_review` | `cancelled` | `SALES`, `MANAGER` | Customer cancels or RFQ is spam/duplicate. |
 
 ### Illegal RFQ Moves (Blocked by Code)
 - `received -> quoted` (cannot skip parsing and human review)
