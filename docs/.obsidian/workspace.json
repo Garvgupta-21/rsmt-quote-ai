@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "phases/phase-1.md",
+                "file": "side-quests/phase-1-qa.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "phase-1"
+              "title": "phase-1-qa"
             }
           }
         ]
@@ -190,12 +190,14 @@
   },
   "active": "f8df49fd9f109fb7",
   "lastOpenFiles": [
-    "phases/phase-0.md",
     "phases/phase-1.md",
-    "notes/phase-1-study-notes.md",
     "concepts/hybrid-search-and-llm.md",
+    "side-quests/phase-1-qa.md",
+    "side-quests",
+    "phases/phase-0.md",
     "decisions/phase-1.md",
     "decisions/phase-0d.md",
+    "notes/phase-1-study-notes.md",
     "architecture.md",
     "state-machine.md",
     "glossary.md",

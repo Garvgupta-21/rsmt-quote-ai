@@ -1,3 +1,8 @@
+---
+tags: [rsmt-project, phase-0, phase-1, glossary]
+status: active
+---
+
 # Domain & System Glossary
 
 Plain-English definitions of every business, tax, engineering, and system term used in this project.
@@ -61,3 +66,19 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **Inferred Spec**            | A spec guessed or implied from context (e.g., `"tunnel site"` implies damp corrosion exposure), **never** treated as confirmed without human sign-off.                                                                                                |
 | **Missing Spec**             | A required spec not present anywhere in the customer's text.                                                                                                                                                                                          |
 | **Conflicting Spec**         | Two values in the same line item that contradict each other physically or by standard (e.g., `8.8` carbon-steel class + `SS304` stainless steel).                                                                                                     |
+
+---
+
+## 5. Architecture & Tech Terms (Phase 1)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **Monorepo & `pnpm` Workspaces** | One shared repository holding `apps/*` and `packages/*`, linked locally via `workspace:*` so shared schemas update everywhere at once. |
+| **Strict TypeScript** | Compiler settings (`strict: true`, `noUncheckedIndexedAccess: true`) that catch type mismatches and possibly-empty array reads before code runs. |
+| **[[Drizzle ORM]]** | A thin TypeScript-to-SQL translator that gives type safety, readable `.sql` migrations, and native PostgreSQL `pgvector`/`pg_trgm` support. |
+| **`JSONB` & GIN Index** | A flexible PostgreSQL JSON column (`specs`) paired with a fast textbook-style index (`GIN`) for searching family-specific product attributes. |
+| **[[pgvector]]** | A PostgreSQL extension that stores AI meaning-numbers (embeddings) to find semantically similar catalog items in milliseconds. |
+| **[[pg_trgm]]** | A PostgreSQL extension that splits words into 3-character chunks (trigrams) to match exact SKU tokens and spelling typos (e.g., `"anchr"` → `"anchor"`). |
+| **Redis (`noeviction` + `AOF`)** | In-memory job queue store configured to never drop queued jobs when full (`noeviction`) and to log every job to disk (`AOF`). |
+| **`AsyncLocalStorage`** | Node.js request-scoped context storage that carries `requestId` across `async/await` calls so every log line includes it automatically. |
+| **[[LLM Adapter]]** | A thin swappable interface wrapping the AI provider (`@google/genai` Gemini free tier) so business logic never depends on one vendor SDK. |

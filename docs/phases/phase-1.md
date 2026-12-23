@@ -6,7 +6,7 @@ status: active
 # Phase 1 Report — Running Monorepo Skeleton, DB, Redis & `/health`
 
 > [!NOTE]
-> For plain-English file summaries and Q&A revision notes, see [[phase-1-study-notes]]. For architecture trade-offs, see [[phase-1|Phase 1 Decisions]].
+> For architecture trade-offs, see [[phase-1|Phase 1 Decisions]]. For side-quest Q&As (Redis, `AsyncLocalStorage`, `JSONB`, hybrid search), see [[phase-1-qa]].
 
 ---
 
@@ -34,16 +34,19 @@ Process Boot (apps/api/src/index.ts)
 
 ## 3. File by File
 
-| File | What it does | Why its own file | Alternative rejected | Calls / Called by | What breaks if deleted |
+| File | What it does (Plain English) | Why its own file | Alternative rejected | Calls / Called by | What breaks if deleted |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `package.json` / `pnpm-workspace.yaml` | Root scripts and workspace map (`apps/*`, `packages/*`). | Single command runner for all packages. | Separate `npm` scripts per folder. | Used by `pnpm` CLI. | Monorepo links break. |
-| `tsconfig.base.json` / `eslint.config.mjs` | Strict TS (`noUncheckedIndexedAccess`) + shared ESLint. | Consistent safety rules everywhere. | Per-package copy-pasted configs. | Extended by all `tsconfig.json`. | Type errors & `any` creep in. |
-| `docker-compose.yml` / `docker/postgres/init.sql` | Postgres (`pgvector:pg17`) + Redis (`noeviction`, `AOF`). | Reproducible local infra in 1 command. | Installing Postgres/Redis via Homebrew. | Used by `docker compose up`. | No DB or Redis locally. |
-| `packages/shared/src/env.ts` | Loads `.env` and validates with Zod; exits on missing vars. | Fail-fast config at boot. | Reading `process.env` everywhere. | Called by `api`, `migrate`, `seed`. | Silent `undefined` crashes later. |
-| `packages/shared/src/logger.ts` | `pino` JSON logger + `AsyncLocalStorage` `requestId`. | Correlates all logs per request. | `console.log` with no `requestId`. | Called by `requestContext`, `health`. | Logs from concurrent RFQs mix. |
-| `packages/db/src/schema.ts` | Drizzle tables: `catalog_items`, `customers`, `audit_events`. | Single typed SQL schema. | Hand-written SQL strings. | Used by `drizzle-kit`, `seed`, `api`. | No DB tables or types. |
-| `packages/db/src/migrate.ts` / `seed.ts` | Runs SQL migrations and idempotent 60-item catalog seed. | Repeatable DB setup (`T1.5`). | Manual SQL inserts in pgAdmin. | Run via `pnpm db:migrate` / `db:seed`. | Empty catalog; duplicate rows. |
-| `apps/api/src/routes/health.ts` | `GET /health` checking Postgres + Redis with 1.5s timeouts. | Proves real dependency health (`T1.2`/`T1.3`). | Returning static `{ ok: true }`. | Mounted in `apps/api/src/index.ts`. | API looks healthy when DB is dead. |
+| `package.json` / `pnpm-workspace.yaml` | Master script panel (`build`, `lint`, `db:migrate`, `db:seed`) and workspace map (`apps/*`, `packages/*`). | Single command runner linking internal folders without publishing to npm. | Separate `npm` scripts per folder. | Used by `pnpm` CLI. | Monorepo links break. |
+| `tsconfig.base.json` / `eslint.config.mjs` | Strict TypeScript rulebook (`noUncheckedIndexedAccess`) + ESLint ("spellcheck for code", bans `any`). | Consistent safety rules everywhere. | Per-package copy-pasted configs. | Extended by all `tsconfig.json`. | Type errors & `any` creep in. |
+| `.gitignore` / `.env.example` / `README.md` | Blocks secrets (`.env`) & `node_modules/` from Git; documents required env keys and fresh-clone setup (`T1.1`). | Keeps secrets safe and onboarding repeatable. | Undocumented setup / committing `.env`. | Used by Git and developers. | Secrets leak or fresh clone fails. |
+| `docker-compose.yml` / `docker/postgres/init.sql` | Starts Postgres (`pgvector:pg17`, enabling `vector` + `pg_trgm`) and Redis (`noeviction`, `AOF`) with named volumes. | Reproducible local infra in 1 command. | Installing Postgres/Redis via Homebrew. | Used by `docker compose up`. | No DB or Redis locally. |
+| `packages/shared/src/env.ts` | Walks up folders to load `.env`, validates with Zod (`z.coerce.number()`), and exits (`process.exit(1)`) on missing vars. | Fail-fast config at boot (`T1.4`). | Reading `process.env` everywhere. | Called by `api`, `migrate`, `seed`. | Silent `undefined` crashes later. |
+| `packages/shared/src/logger.ts` | `pino` JSON logger + `AsyncLocalStorage` ("invisible backpack") carrying `requestId` across async logs. | Correlates all logs per request. | `console.log` with no `requestId`. | Called by `requestContext`, `health`. | Logs from concurrent RFQs mix. |
+| `packages/shared/src/index.ts` | Barrel export for `loadEnv`, `getLogger`, `withRequestContext`, and frozen `PRODUCT_FAMILIES` list (10 families). | One shared contract across apps. | Duplicating family names in each app. | Imported by `db`, `api`, `worker`. | Family name typos across apps. |
+| `packages/db/src/schema.ts` | [[Drizzle ORM]] tables: `catalog_items` (fixed columns + `specs` `JSONB` with GIN index + `vector(768)`), `customers`, `audit_events`. | Single typed SQL schema. | Hand-written SQL strings. | Used by `drizzle-kit`, `seed`, `api`. | No DB tables or types. |
+| `packages/db/src/client.ts` / `migrate.ts` / `seed.ts` | `pg.Pool` (max 10), SQL migration runner, and idempotent 60-item catalog seed (`onConflictDoNothing`, near-duplicates included). | Repeatable DB setup (`T1.5`). | Manual SQL inserts in pgAdmin. | Run via `pnpm db:migrate` / `db:seed`. | Empty catalog; duplicate rows. |
+| `apps/api/src/index.ts` / `requestContext.ts` | Validates env first, connects Postgres + Redis (with `redis.on("error")` guard), binds `x-request-id` per request. | Keeps Node alive if Redis drops (`T1.3`). | Unhandled Redis events crashing Node. | Entry point for API server. | API crashes on Redis restart. |
+| `apps/api/src/routes/health.ts` | `GET /health` checking `SELECT 1` + `redis.ping()` with 1.5s timeouts (`200` ok or `503` degraded). | Proves real dependency health (`T1.2`/`T1.3`). | Returning static `{ ok: true }`. | Mounted in `apps/api/src/index.ts`. | API looks healthy when DB is dead. |
 
 ### Key Functions Walked Through
 1. **`loadEnv()` (`packages/shared/src/env.ts`):** Walks up directories to load `.env`, runs `envSchema.safeParse(process.env)`, and if any variable is missing, prints each failing key and calls `process.exit(1)`.
