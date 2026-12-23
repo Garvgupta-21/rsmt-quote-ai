@@ -46,3 +46,14 @@ status: active
 - **Answer:** Node.js itself is built on C++ (V8 + libuv) and supports Native Addons, so `argon2` runs heavy 64 MB memory-hard hashing in C++ without blocking JS. Because `apps/web` (React/Vite in the browser) imports `packages/shared` and browsers cannot run C++, keeping `argon2` in backend-only `packages/db` avoids breaking the frontend build.
 - **Analogy:** Speaking English (JS) at the front desk while handing heavy safe-cracking to a hydraulic press in the back room (C++), and never trying to ship that hydraulic press inside a customer's browser.
 - **Links:** [[phase-2]], [[Argon2id]], [[Monorepo]]
+
+
+### Q: Why export helpers from `packages/db/src/index.ts` (barrel file) instead of importing internal files directly?
+- **Answer:** `packages/db/src/index.ts` acts as the package's public front door (`import { verifyPassword } from "@rsmt/db"`). Other apps like `apps/api` don't need to know internal file paths (`src/password.ts`), so we can reorganize internal files later without breaking imports.
+- **Analogy:** A shop's front counter—customers ask the counter for what they need instead of walking into the back storeroom.
+- **Links:** [[phase-2]], [[Monorepo]]
+
+### Q: What does `onDelete: "cascade"` on `sessions.userId` do in PostgreSQL?
+- **Answer:** It tells PostgreSQL that if a row in `users` is deleted, automatically delete every matching row in `sessions` for that user. Without it, either PostgreSQL refuses to delete the user or orphaned sessions remain behind.
+- **Analogy:** Closing a hotel guest's account automatically deactivates all room keycards tied to that guest.
+- **Links:** [[phase-2]], [[Server Sessions]], [[Drizzle ORM]]

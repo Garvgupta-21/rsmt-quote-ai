@@ -56,7 +56,11 @@ importers:
 
   apps/worker: {}
 
-  packages/core: {}
+  packages/core:
+    dependencies:
+      '@rsmt/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/db:
     dependencies:
