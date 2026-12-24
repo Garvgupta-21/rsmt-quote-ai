@@ -57,3 +57,34 @@ status: active
 - **Answer:** It tells PostgreSQL that if a row in `users` is deleted, automatically delete every matching row in `sessions` for that user. Without it, either PostgreSQL refuses to delete the user or orphaned sessions remain behind.
 - **Analogy:** Closing a hotel guest's account automatically deactivates all room keycards tied to that guest.
 - **Links:** [[phase-2]], [[Server Sessions]], [[Drizzle ORM]]
+
+### Q: What do permission strings like `rfq:upload` or `quote:approve` represent, and how does the backend process them?
+- **Answer:** They are not URLs—they are `thing:action` permission locks attached to Express routes via `requirePermission("quote:approve")`. When a request hits the route, `authenticate` loads `req.user` from the session cookie, and `requirePermission` checks `ROLE_PERMISSIONS[req.user.role].includes("quote:approve")`, returning `403` and logging an audit event if missing.
+- **Analogy:** The URL is the room door, and `"quote:approve"` is the lock on it—the security guard (`requirePermission`) checks if your role's wristband list includes that sticker before letting you enter.
+- **Links:** [[phase-2]], [[RBAC]]
+
+### Q: What is `packages/core`, and why does it have zero database or Express imports?
+- **Answer:** `packages/core` is the pure business-rule and math library (approval rules like `canApprove`, GST/paise math, unit conversion, and spec conflict checks) with zero PostgreSQL, Redis, or Express dependencies. Both `apps/api` and `apps/worker` share it, and every rule can be unit-tested in milliseconds with plain JS objects.
+- **Analogy:** A pocket calculator whose math (`100 + 18% = 118`) works identically whether you're at a web counter, a background desk, or a test bench—without needing a filing cabinet or phone line.
+- **Links:** [[phase-2]], [[Monorepo]], [[Segregation of Duties]]
+
+
+### Q: How does `authenticate(db)` pass the user's role to routes without trusting the browser?
+- **Answer:** On each request, `authenticate(db)` reads the `rsmt_session` cookie, hashes it with SHA-256, and joins `sessions` + `users` in PostgreSQL to get `{ id, email, name, role }`. It attaches that object to in-memory `req.user`, which `requirePermission(...)` checks right before the route runs.
+- **Analogy:** A security desk scanning your random hotel keycard, looking up your current access level on their screen, and handing a temporary pass (`req.user`) to the room guard.
+- **Links:** [[phase-2]], [[Server Sessions]], [[RBAC]]
+
+### Q: Why does `assertAllRoutesProtected(app)` crash the server at startup instead of doing nothing for untagged routes?
+- **Answer:** If a developer adds a new route and forgets `requirePermission(...)`, doing nothing would silently leave that endpoint open to the public internet. Throwing an error at boot turns a silent production data leak into an immediate 1-second catch on your laptop (`T2.5`).
+- **Analogy:** A car refusing to shift out of Park when a door is ajar—annoying for two seconds in your driveway, but it stops you from driving onto the highway with the door open.
+- **Links:** [[phase-2]], [[RBAC]]
+
+### Q: How does `loginLimiter` track IP addresses, time windows, and login attempts in code?
+- **Answer:** `express-rate-limit` reads `req.ip` from the incoming TCP connection and keeps an in-memory map `{ ip -> { count, resetTime } }`. Each `POST /auth/login` increments `count` (resetting after `windowMs = 5 min`); once `count > 5`, it immediately returns `429 Too Many Requests` before checking the DB.
+- **Analogy:** A bouncer with a clipboard tallying tries per visitor—after 5 failed knocks in 5 minutes, they stop opening the door until the timer resets.
+- **Links:** [[phase-2]], [[Rate Limiting]]
+
+### Q: What is the difference between Pino technical logs and `audit_events` database logs?
+- **Answer:** `packages/shared/src/logger.ts` is the single root for technical JSON logs printed to stdout (HTTP requests, startup, DB/Redis health). `apps/api/src/services/audit.ts` writes permanent compliance records (`login_failed`, `auth.forbidden`, `role_changed`) into PostgreSQL's `audit_events` table.
+- **Analogy:** Pino logs are the store's CCTV/maintenance tape for engineers, while `audit_events` is the signed legal register showing who unlocked the safe and when.
+- **Links:** [[phase-2]], [[Audit Trail]]
