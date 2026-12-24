@@ -82,3 +82,29 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **Redis (`noeviction` + `AOF`)** | In-memory job queue store configured to never drop queued jobs when full (`noeviction`) and to log every job to disk (`AOF`). |
 | **`AsyncLocalStorage`** | Node.js request-scoped context storage that carries `requestId` across `async/await` calls so every log line includes it automatically. |
 | **[[LLM Adapter]]** | A thin swappable interface wrapping the AI provider (`@google/genai` Gemini free tier) so business logic never depends on one vendor SDK. |
+
+---
+
+## 6. Auth & RBAC Terms (Phase 2)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **[[Argon2id]]** | A modern, memory-hard password hashing algorithm that mixes a random salt and heavy RAM work so leaked password hashes cannot be cracked easily. |
+| **[[HttpOnly Cookie]]** | A browser cookie that cannot be read by JavaScript (`document.cookie`), protecting the session token from XSS theft. |
+| **[[RBAC & Permission Matrix]]** | Role-Based Access Control where routes check granular permissions (`quote:approve`) mapped from a single central Role → Permissions table. |
+| **`401` vs `403`** | `401 Unauthorized` means "you are not logged in / invalid session"; `403 Forbidden` means "I know who you are, but your role lacks permission." |
+| **[[Record-Level Rule]]** | An authorization check on a specific database row (e.g., `canApprove` blocks a `MANAGER` from approving a quote they created themselves). |
+| **Default-Deny Startup Guard** | A boot-time check (`assertAllRoutesProtected`) that refuses to start the server if any Express route forgot to declare a permission or `publicRoute()`. |
+| **Rate Limiting** | Throttling repeated requests (e.g., max 5 login attempts per 5 minutes per IP → `429 Too Many Requests`) to stop brute-force password guessing. |
+
+---
+
+## 6. User Roles & Access Control (Phase 2)
+
+| Role / Term | Plain-English Definition |
+| :--- | :--- |
+| **RBAC (Role-Based Access Control)** | Security system where users are assigned a role (`SALES`, `ENGINEER`, `MANAGER`, `ADMIN`), and each route checks a specific permission (like `quote:approve`) before running. |
+| **`SALES`** | Commercial user who uploads RFQs (`rfq:upload`), sends customer clarifications (`clarification:send`), and drafts price quotes (`quote:draft`). |
+| **`ENGINEER`** | Technical user who uploads RFQs (`rfq:upload`), confirms engineering specs (`spec:confirm`), sends technical clarifications, and confirms catalog SKU matches (`match:confirm`). |
+| **`MANAGER`** | Approver who reviews and approves/rejects quotes (`quote:approve`) and reads audit logs (`audit:read`)—never allowed to approve a quote they created themselves. |
+| **`ADMIN`** | System maintainer who edits catalog items (`catalog:edit`), updates HSN tax codes (`hsn:edit`), manages user roles (`user:manage`), and reads audit logs. |

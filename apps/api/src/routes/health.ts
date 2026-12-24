@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { getLogger } from "@rsmt/shared";
+import { publicRoute } from "../middleware/auth.js";
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -21,7 +22,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 export function createHealthRouter(pool: Pool, redis: Redis): Router {
   const router = Router();
 
-  router.get("/health", async (_req: Request, res: Response) => {
+  router.get("/health", publicRoute(), async (_req: Request, res: Response) => {
     const log = getLogger();
     let postgresStatus: "ok" | "down" = "down";
     let redisStatus: "ok" | "down" = "down";

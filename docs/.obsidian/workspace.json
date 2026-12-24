@@ -13,7 +13,7 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "decisions/phase-2.md",
+                "file": "phases/phase-2.md",
                 "mode": "source",
                 "source": false
               },
@@ -191,6 +191,10 @@
   "active": "f8df49fd9f109fb7",
   "lastOpenFiles": [
     "side-quests/phase-1-qa.md",
+    "phases/phase-2.md",
+    "side-quests/phase-2-qa.md",
+    "architecture.md",
+    "glossary.md",
     "decisions/phase-2.md",
     "phases/phase-1.md",
     "concepts/hybrid-search-and-llm.md",
@@ -199,9 +203,7 @@
     "decisions/phase-1.md",
     "decisions/phase-0d.md",
     "notes/phase-1-study-notes.md",
-    "architecture.md",
     "state-machine.md",
-    "glossary.md",
     "notes",
     "concepts",
     "risk-register.md",

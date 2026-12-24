@@ -48,6 +48,11 @@ Process Boot (apps/api/src/index.ts)
 | `apps/api/src/index.ts` / `requestContext.ts` | Validates env first, connects Postgres + Redis (with `redis.on("error")` guard), binds `x-request-id` per request. | Keeps Node alive if Redis drops (`T1.3`). | Unhandled Redis events crashing Node. | Entry point for API server. | API crashes on Redis restart. |
 | `apps/api/src/routes/health.ts` | `GET /health` checking `SELECT 1` + `redis.ping()` with 1.5s timeouts (`200` ok or `503` degraded). | Proves real dependency health (`T1.2`/`T1.3`). | Returning static `{ ok: true }`. | Mounted in `apps/api/src/index.ts`. | API looks healthy when DB is dead. |
 
+### Root Scripts Explained (`pnpm build`, `pnpm lint`, `pnpm typecheck`)
+- **`pnpm build`:** Compiles all TypeScript (`.ts`) files into runnable JavaScript (`.js`) + type definitions (`.d.ts`) inside each package's `dist/` folder so `apps/api` and Node.js can execute them.
+- **`pnpm lint`:** Runs ESLint ("spellcheck for code") across the repo to catch unused variables, bad patterns, and banned `any` types.
+- **`pnpm typecheck`:** Runs TypeScript's type checker (`tsc --noEmit`) without writing `dist/` files—fast safety check that every function call and data type matches across workspaces.
+
 ### Key Functions Walked Through
 1. **`loadEnv()` (`packages/shared/src/env.ts`):** Walks up directories to load `.env`, runs `envSchema.safeParse(process.env)`, and if any variable is missing, prints each failing key and calls `process.exit(1)`.
 2. **`requestContextMiddleware()` (`apps/api/src/middleware/requestContext.ts`):** Reads or generates `x-request-id`, sets it on the response header, and wraps `next()` inside `withRequestContext({ requestId }, ...)` so every downstream `getLogger()` call automatically includes `requestId`.

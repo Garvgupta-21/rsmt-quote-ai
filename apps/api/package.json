@@ -10,13 +10,19 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@rsmt/core": "workspace:*",
     "@rsmt/db": "workspace:*",
     "@rsmt/shared": "workspace:*",
+    "cookie-parser": "^1.4.7",
+    "drizzle-orm": "^0.41.0",
     "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
     "ioredis": "^5.6.0",
-    "pg": "^8.14.1"
+    "pg": "^8.14.1",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@types/cookie-parser": "^1.4.8",
     "@types/express": "^5.0.0",
     "@types/pg": "^8.11.11"
   }

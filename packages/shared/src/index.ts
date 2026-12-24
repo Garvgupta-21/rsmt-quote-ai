@@ -7,6 +7,16 @@ export {
   type LogContext,
 } from "./logger.js";
 
+export {
+  ROLES,
+  PERMISSIONS,
+  ROLE_PERMISSIONS,
+  isValidRole,
+  hasPermission,
+  type Role,
+  type Permission,
+} from "./rbac.js";
+
 export const PRODUCT_FAMILIES = [
   "foundation_anchor_bolt",
   "mechanical_anchor",

@@ -12,6 +12,11 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
   GEMINI_EMBEDDING_MODEL: z.string().min(1).default("gemini-embedding-001"),
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(24),
+  DEMO_SALES_PASSWORD: z.string().min(8).optional(),
+  DEMO_ENGINEER_PASSWORD: z.string().min(8).optional(),
+  DEMO_MANAGER_PASSWORD: z.string().min(8).optional(),
+  DEMO_ADMIN_PASSWORD: z.string().min(8).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -16,10 +16,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
     "migrate": "tsx src/migrate.ts",
-    "seed": "tsx src/seed.ts"
+    "seed": "tsx src/seed.ts",
+    "seed:users": "tsx src/seed-users.ts"
   },
   "dependencies": {
     "@rsmt/shared": "workspace:*",
+    "argon2": "^0.41.1",
     "drizzle-orm": "^0.41.0",
     "pg": "^8.14.1"
   },
