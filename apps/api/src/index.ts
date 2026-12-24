@@ -35,6 +35,7 @@ app.use(createHealthRouter(pool, redis));
 app.use(createAuthRouter(db, env));
 app.use(createAdminRouter(db));
 
+
 // Fail at startup if any route lacks requirePermission(...) or publicRoute() (T2.5)
 assertAllRoutesProtected(app);
 
