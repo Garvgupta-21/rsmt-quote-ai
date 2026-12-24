@@ -1,0 +1,81 @@
+---
+tags: [rsmt-project, codebase-map, reference]
+status: active
+---
+
+# RSMT Quote AI — Consolidated Codebase Map
+
+> [!NOTE]
+> The single living atlas of every config and source file in the repository, its key flags/functions, and who calls it. Updated at the end of every phase.
+
+---
+
+## 1. Root Configs
+
+| File | Purpose (Plain English) | Key Flags / Exports | Used By |
+| :--- | :--- | :--- | :--- |
+| `package.json` | Master script panel for the monorepo. | `build`, `lint`, `typecheck`, `db:generate`, `db:migrate`, `db:seed`, `db:seed:users` | `pnpm` CLI |
+| `pnpm-workspace.yaml` | Declares which folders are linked workspace packages. | `apps/*`, `packages/*` | `pnpm` |
+| `tsconfig.base.json` | Shared [[Strict TypeScript]] compiler rules. | `strict: true`, `noUncheckedIndexedAccess: true`, `Module: NodeNext` | All workspace `tsconfig.json` files |
+| `eslint.config.mjs` | Shared code-quality linter ("spellcheck for code"). | Bans `any` (`no-explicit-any`) & unused vars (except `_`) | `pnpm lint` |
+| `.gitignore` | Blocks secrets and build outputs from Git. | Ignores `.env`, `node_modules/`, `dist/` | Git |
+| `.env.example` | Safe template of required environment variables (no real secrets). | `DATABASE_URL`, `REDIS_URL`, `GEMINI_API_KEY`, `SESSION_TTL_HOURS`, `DEMO_*_PASSWORD` | Developers setting up `.env` |
+| `README.md` | Fresh-clone quick-start guide (`T1.1`). | Docker, migrate, seed, API boot commands | Developers / reviewers |
+
+---
+
+## 2. `docker/`
+
+| File | Purpose (Plain English) | Key Flags / Exports | Used By |
+| :--- | :--- | :--- | :--- |
+| `docker-compose.yml` | Runs local PostgreSQL 17 + Redis 7 in isolated containers. | Postgres `pgvector/pgvector:pg17` + healthcheck; Redis `--maxmemory-policy noeviction --appendonly yes` ([[BullMQ Idempotency]]) | `docker compose up -d` |
+| `docker/postgres/init.sql` | Enables Postgres extensions on first container boot. | `CREATE EXTENSION vector` ([[pgvector]]), `pg_trgm` ([[pg_trgm]]) | Postgres entrypoint |
+
+---
+
+## 3. `packages/shared` (`@rsmt/shared`)
+
+| File | Purpose (Plain English) | Key Functions / Exports | Called By |
+| :--- | :--- | :--- | :--- |
+| `src/env.ts` | Loads `.env` and validates settings at startup; exits (`1`) if missing. | `loadEnv()`, `loadRootEnvFile()`, `z.coerce.number()` | `apps/api`, `packages/db` scripts |
+| `src/logger.ts` | Structured JSON logger + `AsyncLocalStorage` `requestId` context. | `logger`, `getLogger()`, `withRequestContext()`, `getRequestId()` | `apps/api` middleware & routes |
+| `src/rbac.ts` | Single central Role → Permissions map (`SALES`, `ENGINEER`, `MANAGER`, `ADMIN`). | `ROLES`, `PERMISSIONS`, `ROLE_PERMISSIONS`, `hasPermission()`, `isValidRole()` | `packages/core`, `apps/api` |
+| `src/index.ts` | Barrel export + frozen list of 10 product families. | `PRODUCT_FAMILIES`, re-exports `env`, `logger`, `rbac` | `packages/db`, `packages/core`, `apps/api` |
+
+---
+
+## 4. `packages/db` (`@rsmt/db`)
+
+| File | Purpose (Plain English) | Key Functions / Tables | Called By |
+| :--- | :--- | :--- | :--- |
+| `drizzle.config.ts` | Drizzle Kit configuration pointing to `schema.ts` & `./drizzle`. | `dialect: "postgresql"`, `schema: "./src/schema.ts"` | `pnpm db:generate` |
+| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems` ([[Integer Paise]], `JSONB` + GIN, `vector(768)`), `customers`, `auditEvents`, `users`, `sessions` (`tokenHash` cascade) | `apps/api`, `migrate.ts`, `seed*.ts` |
+| `src/client.ts` | Creates `pg.Pool` (max 10) and Drizzle DB instance. | `createDbPool()`, `createDb()` | `apps/api`, `migrate.ts`, `seed*.ts` |
+| `src/password.ts` | [[Argon2id]] password hashing & verification (kept out of `shared` for browser safety). | `hashPassword()` (64 MiB), `verifyPassword()` | `seed-users.ts`, `apps/api` (`auth.ts`) |
+| `src/migrate.ts` | Applies `.sql` files from `drizzle/` to PostgreSQL. | `runMigrations()` | `pnpm db:migrate` |
+| `src/seed.ts` | Idempotent 60-item catalog + 3-customer seed (`onConflictDoNothing`). | `seed()` | `pnpm db:seed` |
+| `src/seed-users.ts` | Idempotent 4-role demo user seed reading passwords from `.env`. | `seedUsers()` | `pnpm db:seed:users` |
+| `drizzle/0000_*.sql`, `0001_*.sql` | Generated PostgreSQL migration files. | `0000`: `catalog_items`, `customers`, `audit_events`; `0001`: `users`, `sessions` | `migrate.ts` |
+
+---
+
+## 5. `packages/core` (`@rsmt/core`)
+
+| File | Purpose (Plain English) | Key Functions / Exports | Called By |
+| :--- | :--- | :--- | :--- |
+| `src/rbac.ts` | Pure business rules for authorization (zero Express/DB imports). | `canApprove(user, quote)` — checks `quote:approve` AND `user.id !== quote.createdByUserId` ([[Record-Level Rule]]) | Phase 5 quote approval service |
+| `src/index.ts` | Barrel export for `@rsmt/core`. | Re-exports `canApprove` | `apps/api`, `apps/worker` |
+
+---
+
+## 6. `apps/api` (`@rsmt/api`)
+
+| File | Purpose (Plain English) | Key Functions / Routes | Called By |
+| :--- | :--- | :--- | :--- |
+| `src/index.ts` | API entry point: loads env, connects Postgres/Redis, mounts routes, enforces startup guard. | `loadEnv()`, `redis.on("error")`, `assertAllRoutesProtected(app)`, `shutdown()` | `pnpm dev:api` / `node dist/index.js` |
+| `src/middleware/requestContext.ts` | Assigns `x-request-id` and wraps each request in `AsyncLocalStorage`. | `requestContextMiddleware()` | `apps/api/src/index.ts` |
+| `src/middleware/auth.ts` | Cookie session auth, permission guard, and boot-time default-deny check. | `authenticate(db)`, `createRequirePermission(db)`, `publicRoute()`, `assertAllRoutesProtected(app)` | All routes & `index.ts` |
+| `src/services/audit.ts` | Writes security/workflow events to `audit_events` with active `requestId`. | `recordAuditEvent(db, input)` | `auth.ts`, `admin.ts`, `middleware/auth.ts` |
+| `src/routes/health.ts` | Real dependency health check with 1.5s timeouts (`200` or `503`). | `GET /health` (`publicRoute`) | Load balancers / `T1.2`, `T1.3` |
+| `src/routes/auth.ts` | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile. | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me` | Clients / `T2.1`, `T2.6` |
+| `src/routes/admin.ts` | Admin audit viewer & live user role updater. | `GET /admin/audit-events` (`audit:read`), `PATCH /admin/users/:id/role` (`user:manage`) | Admin / Manager / `T2.2`–`T2.4` |
