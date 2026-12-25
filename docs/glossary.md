@@ -108,3 +108,15 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **`ENGINEER`** | Technical user who uploads RFQs (`rfq:upload`), confirms engineering specs (`spec:confirm`), sends technical clarifications, and confirms catalog SKU matches (`match:confirm`). |
 | **`MANAGER`** | Approver who reviews and approves/rejects quotes (`quote:approve`) and reads audit logs (`audit:read`)—never allowed to approve a quote they created themselves. |
 | **`ADMIN`** | System maintainer who edits catalog items (`catalog:edit`), updates HSN tax codes (`hsn:edit`), manages user roles (`user:manage`), and reads audit logs. |
+
+---
+
+## 7. File Upload & Background Queue Terms (Phase 3)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **[[StorageAdapter]]** | A pluggable file-storage wrapper (`save`, `read`, `exists`) so we save uploads to local disk today and can switch to Amazon S3 later in one file. |
+| **Magic Bytes** | The secret signature bytes at the very start of a real file (e.g., `%PDF` for PDFs), checked by `file-type` so fake renamed files (`.txt` → `.pdf`) are rejected. |
+| **`202 Accepted`** | HTTP status meaning *"I received and saved your file, and a background worker is processing it—poll `GET /rfqs/:id` for progress."* |
+| **SHA-256 Deduplication** | Computing a 64-character cryptographic fingerprint of file bytes so uploading the exact same file twice to one RFQ skips duplicate processing. |
+| **Sweeper** | A periodic background check that finds `UPLOADED` documents stuck in PostgreSQL (e.g., if Redis was down during upload) and re-queues them once Redis returns. |
