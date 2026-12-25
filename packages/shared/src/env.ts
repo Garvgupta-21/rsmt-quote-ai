@@ -17,26 +17,27 @@ const envSchema = z.object({
   DEMO_ENGINEER_PASSWORD: z.string().min(8).optional(),
   DEMO_MANAGER_PASSWORD: z.string().min(8).optional(),
   DEMO_ADMIN_PASSWORD: z.string().min(8).optional(),
+  STORAGE_DIR: z.string().min(1).default("./uploads"),
+  MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(100).default(15),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 /**
- * Searches up from process.cwd() for a .env file so scripts run inside
- * apps/api or packages/db still load the root .env file cleanly.
+ * Searches up from process.cwd() for .env (or pnpm-workspace.yaml) so relative
+ * paths like STORAGE_DIR=./uploads resolve to the monorepo root in both api and worker.
  */
-function loadRootEnvFile(): void {
+function findMonorepoRoot(): string {
   let dir = process.cwd();
-  for (let i = 0; i < 5; i++) {
-    const candidate = resolve(dir, ".env");
-    if (existsSync(candidate)) {
-      loadDotenv({ path: candidate });
-      return;
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(resolve(dir, ".env")) || existsSync(resolve(dir, "pnpm-workspace.yaml"))) {
+      return dir;
     }
     const parent = resolve(dir, "..");
     if (parent === dir) break;
     dir = parent;
   }
+  return process.cwd();
 }
 
 let cachedEnv: Env | null = null;
@@ -48,7 +49,11 @@ let cachedEnv: Env | null = null;
 export function loadEnv(): Env {
   if (cachedEnv) return cachedEnv;
 
-  loadRootEnvFile();
+  const rootDir = findMonorepoRoot();
+  const envPath = resolve(rootDir, ".env");
+  if (existsSync(envPath)) {
+    loadDotenv({ path: envPath });
+  }
 
   const parsed = envSchema.safeParse(process.env);
   if (!parsed.success) {
@@ -60,6 +65,9 @@ export function loadEnv(): Env {
     process.exit(1);
   }
 
-  cachedEnv = parsed.data;
+  cachedEnv = {
+    ...parsed.data,
+    STORAGE_DIR: resolve(rootDir, parsed.data.STORAGE_DIR),
+  };
   return cachedEnv;
 }

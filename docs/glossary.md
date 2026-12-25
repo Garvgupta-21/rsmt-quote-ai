@@ -99,6 +99,20 @@ Plain-English definitions of every business, tax, engineering, and system term u
 
 ---
 
+## 7. Async Queues & Document Parsing Terms (Phase 3)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **`202 Accepted`** | An HTTP status meaning "I saved your file and started background work; poll for the result" (instead of making the browser wait 60s). |
+| **Magic Bytes (`file-type`)** | The hidden signature bytes at the start of a real file (e.g., `%PDF`), checked so a renamed `.txt` file cannot pretend to be a PDF. |
+| **[[StorageAdapter]]** | A swappable file-storage interface (`save`, `read`, `exists`) backed by local disk now and S3-compatible object storage later. |
+| **[[BullMQ Idempotency]]** | Designing background jobs with deterministic `jobId`s (using `-`, never `:`) and atomic `DELETE + INSERT` transactions so running twice never duplicates rows. |
+| **`UnrecoverableError`** | A BullMQ error wrapper telling the queue "do NOT retry this job" for permanent failures like password-protected PDFs. |
+| **`UPLOADED` Sweeper** | A periodic background check that finds `UPLOADED` documents left behind during a Redis outage and enqueues them once Redis recovers. |
+| **`NEEDS_OCR`** | A `document_blocks` flag emitted when a PDF page has almost no selectable text layer (i.e., it is a scanned image). |
+
+---
+
 ## 6. User Roles & Access Control (Phase 2)
 
 | Role / Term | Plain-English Definition |
@@ -108,3 +122,15 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **`ENGINEER`** | Technical user who uploads RFQs (`rfq:upload`), confirms engineering specs (`spec:confirm`), sends technical clarifications, and confirms catalog SKU matches (`match:confirm`). |
 | **`MANAGER`** | Approver who reviews and approves/rejects quotes (`quote:approve`) and reads audit logs (`audit:read`)—never allowed to approve a quote they created themselves. |
 | **`ADMIN`** | System maintainer who edits catalog items (`catalog:edit`), updates HSN tax codes (`hsn:edit`), manages user roles (`user:manage`), and reads audit logs. |
+
+---
+
+## 7. File Upload & Background Queue Terms (Phase 3)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **[[StorageAdapter]]** | A pluggable file-storage wrapper (`save`, `read`, `exists`) so we save uploads to local disk today and can switch to Amazon S3 later in one file. |
+| **Magic Bytes** | The secret signature bytes at the very start of a real file (e.g., `%PDF` for PDFs), checked by `file-type` so fake renamed files (`.txt` → `.pdf`) are rejected. |
+| **`202 Accepted`** | HTTP status meaning *"I received and saved your file, and a background worker is processing it—poll `GET /rfqs/:id` for progress."* |
+| **SHA-256 Deduplication** | Computing a 64-character cryptographic fingerprint of file bytes so uploading the exact same file twice to one RFQ skips duplicate processing. |
+| **Sweeper** | A periodic background check that finds `UPLOADED` documents stuck in PostgreSQL (e.g., if Redis was down during upload) and re-queues them once Redis returns. |

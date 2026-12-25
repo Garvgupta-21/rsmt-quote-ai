@@ -19,7 +19,7 @@ status: active
 | `tsconfig.base.json` | Shared [[Strict TypeScript]] compiler rules. | `strict: true`, `noUncheckedIndexedAccess: true`, `Module: NodeNext` | All workspace `tsconfig.json` files |
 | `eslint.config.mjs` | Shared code-quality linter ("spellcheck for code"). | Bans `any` (`no-explicit-any`) & unused vars (except `_`) | `pnpm lint` |
 | `.gitignore` | Blocks secrets and build outputs from Git. | Ignores `.env`, `node_modules/`, `dist/` | Git |
-| `.env.example` | Safe template of required environment variables (no real secrets). | `DATABASE_URL`, `REDIS_URL`, `GEMINI_API_KEY`, `SESSION_TTL_HOURS`, `DEMO_*_PASSWORD` | Developers setting up `.env` |
+| `.env.example` | Safe template of required environment variables (no real secrets). | `DATABASE_URL`, `REDIS_URL`, `GEMINI_API_KEY`, `SESSION_TTL_HOURS`, `DEMO_*_PASSWORD`, `STORAGE_DIR`, `MAX_UPLOAD_MB` | Developers setting up `.env` |
 | `README.md` | Fresh-clone quick-start guide (`T1.1`). | Docker, migrate, seed, API boot commands | Developers / reviewers |
 
 ---
@@ -37,10 +37,12 @@ status: active
 
 | File | Purpose (Plain English) | Key Functions / Exports | Called By |
 | :--- | :--- | :--- | :--- |
-| `src/env.ts` | Loads `.env` and validates settings at startup; exits (`1`) if missing. | `loadEnv()`, `loadRootEnvFile()`, `z.coerce.number()` | `apps/api`, `packages/db` scripts |
+| `src/env.ts` | Loads `.env` and validates settings at startup; exits (`1`) if missing. | `loadEnv()`, `loadRootEnvFile()`, `z.coerce.number()`, `STORAGE_DIR`, `MAX_UPLOAD_MB` | `apps/api`, `packages/db` scripts |
 | `src/logger.ts` | Structured JSON logger + `AsyncLocalStorage` `requestId` context. | `logger`, `getLogger()`, `withRequestContext()`, `getRequestId()` | `apps/api` middleware & routes |
 | `src/rbac.ts` | Single central Role → Permissions map (`SALES`, `ENGINEER`, `MANAGER`, `ADMIN`). | `ROLES`, `PERMISSIONS`, `ROLE_PERMISSIONS`, `hasPermission()`, `isValidRole()` | `packages/core`, `apps/api` |
-| `src/index.ts` | Barrel export + frozen list of 10 product families. | `PRODUCT_FAMILIES`, re-exports `env`, `logger`, `rbac` | `packages/db`, `packages/core`, `apps/api` |
+| `src/storage.ts` | Pluggable file storage interface + local disk implementation (blocks path traversal). | `StorageAdapter`, `LocalDiskStorageAdapter` (`save`, `read`, `exists`, `resolveSafePath`) | `apps/api` (`rfqs.ts`, `index.ts`) |
+| `src/queue.ts` | Shared BullMQ queue name, job payload type, and hyphenated `jobId` builder. | `PARSE_DOCUMENT_QUEUE`, `ParseDocumentJobData`, `buildParseJobId()` | `apps/api` (`queue.ts`), `apps/worker` |
+| `src/index.ts` | Barrel export + frozen list of 10 product families. | `PRODUCT_FAMILIES`, re-exports `env`, `logger`, `rbac`, `storage`, `queue` | `packages/db`, `packages/core`, `apps/api` |
 
 ---
 
@@ -49,13 +51,13 @@ status: active
 | File | Purpose (Plain English) | Key Functions / Tables | Called By |
 | :--- | :--- | :--- | :--- |
 | `drizzle.config.ts` | Drizzle Kit configuration pointing to `schema.ts` & `./drizzle`. | `dialect: "postgresql"`, `schema: "./src/schema.ts"` | `pnpm db:generate` |
-| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems` ([[Integer Paise]], `JSONB` + GIN, `vector(768)`), `customers`, `auditEvents`, `users`, `sessions` (`tokenHash` cascade) | `apps/api`, `migrate.ts`, `seed*.ts` |
+| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems` ([[Integer Paise]], `JSONB` + GIN, `vector(768)`), `customers`, `auditEvents`, `users`, `sessions`, `rfqs`, `rfqDocuments` (`(rfqId, sha256)` unique), `documentBlocks` | `apps/api`, `migrate.ts`, `seed*.ts` |
 | `src/client.ts` | Creates `pg.Pool` (max 10) and Drizzle DB instance. | `createDbPool()`, `createDb()` | `apps/api`, `migrate.ts`, `seed*.ts` |
 | `src/password.ts` | [[Argon2id]] password hashing & verification (kept out of `shared` for browser safety). | `hashPassword()` (64 MiB), `verifyPassword()` | `seed-users.ts`, `apps/api` (`auth.ts`) |
 | `src/migrate.ts` | Applies `.sql` files from `drizzle/` to PostgreSQL. | `runMigrations()` | `pnpm db:migrate` |
 | `src/seed.ts` | Idempotent 60-item catalog + 3-customer seed (`onConflictDoNothing`). | `seed()` | `pnpm db:seed` |
 | `src/seed-users.ts` | Idempotent 4-role demo user seed reading passwords from `.env`. | `seedUsers()` | `pnpm db:seed:users` |
-| `drizzle/0000_*.sql`, `0001_*.sql` | Generated PostgreSQL migration files. | `0000`: `catalog_items`, `customers`, `audit_events`; `0001`: `users`, `sessions` | `migrate.ts` |
+| `drizzle/0000_*.sql`, `0001_*.sql`, `0002_*.sql` | Generated PostgreSQL migration files. | `0000`: catalog/customers/audit; `0001`: `users`/`sessions`; `0002`: `rfqs`/`rfq_documents`/`document_blocks` | `migrate.ts` |
 
 ---
 
@@ -72,10 +74,26 @@ status: active
 
 | File | Purpose (Plain English) | Key Functions / Routes | Called By |
 | :--- | :--- | :--- | :--- |
-| `src/index.ts` | API entry point: loads env, connects Postgres/Redis, mounts routes, enforces startup guard. | `loadEnv()`, `redis.on("error")`, `assertAllRoutesProtected(app)`, `shutdown()` | `pnpm dev:api` / `node dist/index.js` |
+| `src/index.ts` | API entry point: loads env, connects Postgres/Redis/Storage/Queue/Sweeper, mounts routes, enforces startup guard. | `loadEnv()`, `LocalDiskStorageAdapter`, `createParseQueue()`, `startUploadedSweeper()`, `assertAllRoutesProtected(app)`, `shutdown()` | `pnpm dev:api` / `node dist/index.js` |
 | `src/middleware/requestContext.ts` | Assigns `x-request-id` and wraps each request in `AsyncLocalStorage`. | `requestContextMiddleware()` | `apps/api/src/index.ts` |
 | `src/middleware/auth.ts` | Cookie session auth, permission guard, and boot-time default-deny check. | `authenticate(db)`, `createRequirePermission(db)`, `publicRoute()`, `assertAllRoutesProtected(app)` | All routes & `index.ts` |
-| `src/services/audit.ts` | Writes security/workflow events to `audit_events` with active `requestId`. | `recordAuditEvent(db, input)` | `auth.ts`, `admin.ts`, `middleware/auth.ts` |
+| `src/services/audit.ts` | Writes security/workflow events to `audit_events` with active `requestId`. | `recordAuditEvent(db, input)` | `auth.ts`, `admin.ts`, `rfqs.ts`, `middleware/auth.ts` |
+| `src/services/fileSniff.ts` | Content-based file validation using magic bytes (never trusts extensions). | `sniffUploadedFile(buffer, filename)` — allows PDF, `.xlsx`, `.eml`; blocks `.xls` & spoofed `.txt` (`T3.4`) | `routes/rfqs.ts` |
+| `src/services/queue.ts` | BullMQ producer + 1.5s timeout enqueue + `UPLOADED` sweeper for Redis outages. | `createParseQueue()`, `enqueueParseDocument()`, `startUploadedSweeper()` (`T3.7`) | `routes/rfqs.ts`, `index.ts` |
 | `src/routes/health.ts` | Real dependency health check with 1.5s timeouts (`200` or `503`). | `GET /health` (`publicRoute`) | Load balancers / `T1.2`, `T1.3` |
 | `src/routes/auth.ts` | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile. | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me` | Clients / `T2.1`, `T2.6` |
-| `src/routes/admin.ts` | Admin audit viewer & live user role updater. | `GET /admin/audit-events` (`audit:read`), `PATCH /admin/users/:id/role` (`user:manage`) | Admin / Manager / `T2.2`–`T2.4` |
+| `src/routes/rfqs.ts` | Multipart upload (`202`), SHA-256 duplicate check, status polling, and block viewer. | `POST /rfqs` (`rfq:upload`), `GET /rfqs/:id` (`rfq:read`), `GET /rfqs/:id/documents/:docId/blocks` (`rfq:read`) | Clients / `T3.1`–`T3.8` |
+| `src/routes/admin.ts` | Admin audit viewer, live user role updater, and failed BullMQ job retry. | `GET /admin/audit-events`, `PATCH /admin/users/:id/role`, `GET /admin/jobs/failed`, `POST /admin/jobs/:id/retry` | Admin / Manager / `T2.2`–`T2.4` |
+
+---
+
+## 7. `apps/worker` (`@rsmt/worker`)
+
+| File | Purpose (Plain English) | Key Functions / Exports | Called By |
+| :--- | :--- | :--- | :--- |
+| `src/index.ts` | BullMQ `parse-document` consumer with `requestId` logs, atomic `DELETE+INSERT` transaction, child `.eml` attachment spawning, and graceful shutdown. | `processParseJob()`, `worker.on("stalled")`, `worker.on("failed")`, `shutdown()` | `pnpm dev:worker` |
+| `src/parsers/types.ts` | Common `{ blockId, kind, text, location }` types + `PermanentParseError`. | `ParsedBlock`, `ParseResult`, `PermanentParseError` | All parsers & `worker/src/index.ts` |
+| `src/parsers/pdf.ts` | Page-by-page PDF text extractor; detects encrypted PDFs & low-text `NEEDS_OCR` pages. | `parsePdfBuffer()` (`pdfjs-dist`) | `parsers/index.ts` |
+| `src/parsers/excel.ts` | Multi-sheet `.xlsx` parser; expands merged cells, detects non-row-1 headers, tracks `{ sheet, row, cell }`. | `parseExcelBuffer()` (`exceljs`) | `parsers/index.ts` |
+| `src/parsers/email.ts` | `.eml` parser separating fresh body from quoted replies and extracting attachments. | `parseEmailBuffer()`, `splitEmailReply()` (`mailparser`) | `parsers/index.ts` |
+| `src/parsers/index.ts` | Dispatches by validated `mimeType` to PDF, `.xlsx`, or `.eml` parser. | `parseDocumentBuffer()` | `apps/worker/src/index.ts` |
