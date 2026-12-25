@@ -84,3 +84,16 @@ status: active
 | `src/routes/auth.ts` | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile. | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me` | Clients / `T2.1`, `T2.6` |
 | `src/routes/rfqs.ts` | Multipart upload (`202`), SHA-256 duplicate check, status polling, and block viewer. | `POST /rfqs` (`rfq:upload`), `GET /rfqs/:id` (`rfq:read`), `GET /rfqs/:id/documents/:docId/blocks` (`rfq:read`) | Clients / `T3.1`–`T3.8` |
 | `src/routes/admin.ts` | Admin audit viewer, live user role updater, and failed BullMQ job retry. | `GET /admin/audit-events`, `PATCH /admin/users/:id/role`, `GET /admin/jobs/failed`, `POST /admin/jobs/:id/retry` | Admin / Manager / `T2.2`–`T2.4` |
+
+---
+
+## 7. `apps/worker` (`@rsmt/worker`)
+
+| File | Purpose (Plain English) | Key Functions / Exports | Called By |
+| :--- | :--- | :--- | :--- |
+| `src/index.ts` | BullMQ `parse-document` consumer with `requestId` logs, atomic `DELETE+INSERT` transaction, child `.eml` attachment spawning, and graceful shutdown. | `processParseJob()`, `worker.on("stalled")`, `worker.on("failed")`, `shutdown()` | `pnpm dev:worker` |
+| `src/parsers/types.ts` | Common `{ blockId, kind, text, location }` types + `PermanentParseError`. | `ParsedBlock`, `ParseResult`, `PermanentParseError` | All parsers & `worker/src/index.ts` |
+| `src/parsers/pdf.ts` | Page-by-page PDF text extractor; detects encrypted PDFs & low-text `NEEDS_OCR` pages. | `parsePdfBuffer()` (`pdfjs-dist`) | `parsers/index.ts` |
+| `src/parsers/excel.ts` | Multi-sheet `.xlsx` parser; expands merged cells, detects non-row-1 headers, tracks `{ sheet, row, cell }`. | `parseExcelBuffer()` (`exceljs`) | `parsers/index.ts` |
+| `src/parsers/email.ts` | `.eml` parser separating fresh body from quoted replies and extracting attachments. | `parseEmailBuffer()`, `splitEmailReply()` (`mailparser`) | `parsers/index.ts` |
+| `src/parsers/index.ts` | Dispatches by validated `mimeType` to PDF, `.xlsx`, or `.eml` parser. | `parseDocumentBuffer()` | `apps/worker/src/index.ts` |

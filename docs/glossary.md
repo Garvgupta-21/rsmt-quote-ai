@@ -99,6 +99,20 @@ Plain-English definitions of every business, tax, engineering, and system term u
 
 ---
 
+## 7. Async Queues & Document Parsing Terms (Phase 3)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **`202 Accepted`** | An HTTP status meaning "I saved your file and started background work; poll for the result" (instead of making the browser wait 60s). |
+| **Magic Bytes (`file-type`)** | The hidden signature bytes at the start of a real file (e.g., `%PDF`), checked so a renamed `.txt` file cannot pretend to be a PDF. |
+| **[[StorageAdapter]]** | A swappable file-storage interface (`save`, `read`, `exists`) backed by local disk now and S3-compatible object storage later. |
+| **[[BullMQ Idempotency]]** | Designing background jobs with deterministic `jobId`s (using `-`, never `:`) and atomic `DELETE + INSERT` transactions so running twice never duplicates rows. |
+| **`UnrecoverableError`** | A BullMQ error wrapper telling the queue "do NOT retry this job" for permanent failures like password-protected PDFs. |
+| **`UPLOADED` Sweeper** | A periodic background check that finds `UPLOADED` documents left behind during a Redis outage and enqueues them once Redis recovers. |
+| **`NEEDS_OCR`** | A `document_blocks` flag emitted when a PDF page has almost no selectable text layer (i.e., it is a scanned image). |
+
+---
+
 ## 6. User Roles & Access Control (Phase 2)
 
 | Role / Term | Plain-English Definition |

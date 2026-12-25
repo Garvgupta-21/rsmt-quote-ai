@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import type { Queue } from "bullmq";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import multer from "multer";
 import { documentBlocks, rfqDocuments, rfqs, type DbClient } from "@rsmt/db";
 import {
@@ -185,13 +185,34 @@ export function createRfqsRouter(
           parseVersion: rfqDocuments.parseVersion,
           errorMessage: rfqDocuments.errorMessage,
           createdAt: rfqDocuments.createdAt,
-          blockCount: sql<number>`(SELECT count(*)::int FROM document_blocks WHERE document_blocks.document_id = ${rfqDocuments.id})`,
         })
         .from(rfqDocuments)
         .where(eq(rfqDocuments.rfqId, rfqId))
         .orderBy(asc(rfqDocuments.createdAt));
 
-      res.json({ rfq, documents: docs });
+      const docIds = docs.map((d) => d.id);
+      const blockCountMap = new Map<string, number>();
+      if (docIds.length > 0) {
+        const counts = await db
+          .select({
+            documentId: documentBlocks.documentId,
+            value: count(),
+          })
+          .from(documentBlocks)
+          .where(inArray(documentBlocks.documentId, docIds))
+          .groupBy(documentBlocks.documentId);
+        for (const row of counts) {
+          blockCountMap.set(row.documentId, Number(row.value));
+        }
+      }
+
+      res.json({
+        rfq,
+        documents: docs.map((doc) => ({
+          ...doc,
+          blockCount: blockCountMap.get(doc.id) ?? 0,
+        })),
+      });
     }
   );
 
