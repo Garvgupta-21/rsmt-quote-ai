@@ -11,6 +11,7 @@ status: active
 ---
 
 ## 1. Root Configs
+**Why this folder is separate:** Holds repo-wide rules (TypeScript strictness, ESLint, `.gitignore`, workspace links) in one place so all 6 apps/packages follow identical standards without copying config files.
 
 | File | Purpose (Plain English) | Key Flags / Exports | Used By |
 | :--- | :--- | :--- | :--- |
@@ -25,6 +26,7 @@ status: active
 ---
 
 ## 2. `docker/`
+**Why this folder is separate:** Isolates local infrastructure (PostgreSQL + `pgvector` + `pg_trgm` and `noeviction` Redis) from application code so any developer boots the exact same databases in one command.
 
 | File | Purpose (Plain English) | Key Flags / Exports | Used By |
 | :--- | :--- | :--- | :--- |
@@ -34,6 +36,7 @@ status: active
 ---
 
 ## 3. `packages/shared` (`@rsmt/shared`)
+**Why this folder is separate:** Holds contracts, Zod env validation, logger, RBAC permission map, and storage/queue interfaces shared by `api`, `worker`, `db`, and `web`—so schemas never drift apart.
 
 | File | Purpose (Plain English) | Key Functions / Exports | Called By |
 | :--- | :--- | :--- | :--- |
@@ -47,6 +50,7 @@ status: active
 ---
 
 ## 4. `packages/db` (`@rsmt/db`)
+**Why this folder is separate:** Owns the PostgreSQL schema, SQL migrations, connection pool, Argon2id password helper, and seed scripts—keeping SQL/Drizzle details out of `apps/api` routes and `packages/core`.
 
 | File | Purpose (Plain English) | Key Functions / Tables | Called By |
 | :--- | :--- | :--- | :--- |
@@ -62,6 +66,7 @@ status: active
 ---
 
 ## 5. `packages/core` (`@rsmt/core`)
+**Why this folder is separate:** Contains pure deterministic business logic (authorization rules, unit math, GST, ranking) with **zero** Express, DB, or LLM imports—making critical rules 100% predictable and unit-testable.
 
 | File | Purpose (Plain English) | Key Functions / Exports | Called By |
 | :--- | :--- | :--- | :--- |
@@ -71,23 +76,25 @@ status: active
 ---
 
 ## 6. `apps/api` (`@rsmt/api`)
+**Why this folder is separate:** The fast HTTP front counter (<200ms responses): handles cookies, RBAC, file validation, and `202` uploads without blocking on slow PDF parsing or AI calls.
 
-| File | Purpose (Plain English) | Key Functions / Routes | Called By |
-| :--- | :--- | :--- | :--- |
-| `src/index.ts` | API entry point: loads env, connects Postgres/Redis/Storage/Queue/Sweeper, mounts routes, enforces startup guard. | `loadEnv()`, `LocalDiskStorageAdapter`, `createParseQueue()`, `startUploadedSweeper()`, `assertAllRoutesProtected(app)`, `shutdown()` | `pnpm dev:api` / `node dist/index.js` |
-| `src/middleware/requestContext.ts` | Assigns `x-request-id` and wraps each request in `AsyncLocalStorage`. | `requestContextMiddleware()` | `apps/api/src/index.ts` |
-| `src/middleware/auth.ts` | Cookie session auth, permission guard, and boot-time default-deny check. | `authenticate(db)`, `createRequirePermission(db)`, `publicRoute()`, `assertAllRoutesProtected(app)` | All routes & `index.ts` |
-| `src/services/audit.ts` | Writes security/workflow events to `audit_events` with active `requestId`. | `recordAuditEvent(db, input)` | `auth.ts`, `admin.ts`, `rfqs.ts`, `middleware/auth.ts` |
-| `src/services/fileSniff.ts` | Content-based file validation using magic bytes (never trusts extensions). | `sniffUploadedFile(buffer, filename)` — allows PDF, `.xlsx`, `.eml`; blocks `.xls` & spoofed `.txt` (`T3.4`) | `routes/rfqs.ts` |
-| `src/services/queue.ts` | BullMQ producer + 1.5s timeout enqueue + `UPLOADED` sweeper for Redis outages. | `createParseQueue()`, `enqueueParseDocument()`, `startUploadedSweeper()` (`T3.7`) | `routes/rfqs.ts`, `index.ts` |
-| `src/routes/health.ts` | Real dependency health check with 1.5s timeouts (`200` or `503`). | `GET /health` (`publicRoute`) | Load balancers / `T1.2`, `T1.3` |
-| `src/routes/auth.ts` | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile. | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me` | Clients / `T2.1`, `T2.6` |
-| `src/routes/rfqs.ts` | Multipart upload (`202`), SHA-256 duplicate check, status polling, and block viewer. | `POST /rfqs` (`rfq:upload`), `GET /rfqs/:id` (`rfq:read`), `GET /rfqs/:id/documents/:docId/blocks` (`rfq:read`) | Clients / `T3.1`–`T3.8` |
-| `src/routes/admin.ts` | Admin audit viewer, live user role updater, and failed BullMQ job retry. | `GET /admin/audit-events`, `PATCH /admin/users/:id/role`, `GET /admin/jobs/failed`, `POST /admin/jobs/:id/retry` | Admin / Manager / `T2.2`–`T2.4` |
+| File                               | Purpose (Plain English)                                                                                           | Key Functions / Routes                                                                                                                | Called By                                              |
+| :--------------------------------- | :---------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------- |
+| `src/index.ts`                     | API entry point: loads env, connects Postgres/Redis/Storage/Queue/Sweeper, mounts routes, enforces startup guard. | `loadEnv()`, `LocalDiskStorageAdapter`, `createParseQueue()`, `startUploadedSweeper()`, `assertAllRoutesProtected(app)`, `shutdown()` | `pnpm dev:api` / `node dist/index.js`                  |
+| `src/middleware/requestContext.ts` | Assigns `x-request-id` and wraps each request in `AsyncLocalStorage`.                                             | `requestContextMiddleware()`                                                                                                          | `apps/api/src/index.ts`                                |
+| `src/middleware/auth.ts`           | Cookie session auth, permission guard, and boot-time default-deny check.                                          | `authenticate(db)`, `createRequirePermission(db)`, `publicRoute()`, `assertAllRoutesProtected(app)`                                   | All routes & `index.ts`                                |
+| `src/services/audit.ts`            | Writes security/workflow events to `audit_events` with active `requestId`.                                        | `recordAuditEvent(db, input)`                                                                                                         | `auth.ts`, `admin.ts`, `rfqs.ts`, `middleware/auth.ts` |
+| `src/services/fileSniff.ts`        | Content-based file validation using magic bytes (never trusts extensions).                                        | `sniffUploadedFile(buffer, filename)` — allows PDF, `.xlsx`, `.eml`; blocks `.xls` & spoofed `.txt` (`T3.4`)                          | `routes/rfqs.ts`                                       |
+| `src/services/queue.ts`            | BullMQ producer + 1.5s timeout enqueue + `UPLOADED` sweeper for Redis outages.                                    | `createParseQueue()`, `enqueueParseDocument()`, `startUploadedSweeper()` (`T3.7`)                                                     | `routes/rfqs.ts`, `index.ts`                           |
+| `src/routes/health.ts`             | Real dependency health check with 1.5s timeouts (`200` or `503`).                                                 | `GET /health` (`publicRoute`)                                                                                                         | Load balancers / `T1.2`, `T1.3`                        |
+| `src/routes/auth.ts`               | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile.                                | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me`                                                              | Clients / `T2.1`, `T2.6`                               |
+| `src/routes/rfqs.ts`               | Multipart upload (`202`), SHA-256 duplicate check, status polling, and block viewer.                              | `POST /rfqs` (`rfq:upload`), `GET /rfqs/:id` (`rfq:read`), `GET /rfqs/:id/documents/:docId/blocks` (`rfq:read`)                       | Clients / `T3.1`–`T3.8`                                |
+| `src/routes/admin.ts`              | Admin audit viewer, live user role updater, and failed BullMQ job retry.                                          | `GET /admin/audit-events`, `PATCH /admin/users/:id/role`, `GET /admin/jobs/failed`, `POST /admin/jobs/:id/retry`                      | Admin / Manager / `T2.2`–`T2.4`                        |
 
 ---
 
 ## 7. `apps/worker` (`@rsmt/worker`)
+**Why this folder is separate:** The background kitchen (`BullMQ` consumer): runs slow/retryable work (PDF/Excel/email parsing, and later LLM/PDF generation) separately so heavy jobs never freeze or crash the API server.
 
 | File | Purpose (Plain English) | Key Functions / Exports | Called By |
 | :--- | :--- | :--- | :--- |
