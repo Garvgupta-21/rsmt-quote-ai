@@ -29,3 +29,28 @@ status: active
 - **Answer:** As `exceljs` loops over rows and `pdf-parse` reads pages, the parser attaches `{ sheet, row, cell }` or `{ page }` directly to each `document_blocks` row. Unlike `Ctrl+F` (which finds 15 occurrences of `"M20"` in a 40-page tender), `location` links each extracted spec and `MISSING` warning badge directly back to its exact source page or cell.
 - **Analogy:** A sticky bookmark pointing to `"Sheet Tunnel_BOQ, Cell C14"` rather than shouting `"the word M20 is somewhere in this binder."`
 - **Links:** [[phase-3]]
+
+### Q: Why does `LocalDiskStorageAdapter` need `resolveSafePath()`?
+- **Answer:** A malicious filename containing `../../.env` could otherwise escape the `./uploads/` folder and read or overwrite sensitive files. `resolveSafePath()` resolves the full path and throws an error if it does not stay inside `baseDir`.
+- **Analogy:** A security guard checking that your locker key only opens lockers inside the gym, not the manager's safe down the hall.
+- **Links:** [[phase-3]], [[StorageAdapter]]
+
+### Q: Why does `fileSniff.ts` run in `apps/api/src/services/` instead of `apps/worker` or `middleware/`?
+- **Answer:** `POST /rfqs` validates magic bytes at the front door before saving anything to disk or DB, so `apps/worker` only sees already-verified `mimeType`s. It lives in `services/` (not `middleware/`) because it is pure file-inspection logic specific to uploads rather than cross-route HTTP plumbing.
+- **Analogy:** A bouncer checking IDs at the club entrance (`apps/api`) so the bartenders (`apps/worker`) don't have to check IDs on every drink order.
+- **Links:** [[phase-3]]
+
+### Q: Why put a ticket in Redis for `apps/worker` instead of calling `parse()` directly inside `POST /rfqs`?
+- **Answer:** Calling `parse()` inside `POST /rfqs` freezes the HTTP request on large PDFs (causing 30s browser timeouts) and loses the work if the server restarts. Redis acts as a durable doorbell holding `{ documentId }` so `POST /rfqs` replies `202` in 0.05s while `apps/worker` parses in the background with automatic retries.
+- **Analogy:** A cashier (`apps/api`) writing an order slip onto the kitchen rail (`Redis`) and handing you a buzzer (`202`) instead of making everyone wait in line while the chef (`apps/worker`) cooks a 40-minute dish.
+- **Links:** [[phase-3]], [[BullMQ Idempotency]]
+
+### Q: Why does `< 25` characters trigger `NEEDS_OCR`, and what about hybrid PDFs (text + picture)?
+- **Answer:** Scanned PDFs often contain a tiny invisible footer like `"Page 1"` (<25 chars) while the actual BOQ is trapped in pixels, so `< 25` chars flags `needs_ocr`. Our Phase 3 heuristic misses hybrid pages (typed intro text >25 chars + embedded table screenshot), which production systems catch by checking `pdfjs-dist` image operators (`paintImageXObject`).
+- **Analogy:** A metal detector beeping when a suitcase has zero paper inside—it catches empty-text scans, though a hybrid suitcase with one real book hiding a photo needs an X-ray (`paintImageXObject`).
+- **Links:** [[phase-3]]
+
+### Q: What happens step by step if `apps/worker` dies mid-job (in RAM, in SQL, or after `COMMIT`)?
+- **Answer:** Redis keeps the job in an `"active"` lock (never deleting it until acked). If the worker dies in RAM or mid-transaction, Postgres rolls back and Redis re-queues the `stalled` job; if it dies right after `COMMIT` before acking Redis, Attempt #2's `DELETE + INSERT` transaction replaces the blocks cleanly with zero duplicates.
+- **Analogy:** A chef keeping the order ticket clipped to the rail until the dish is handed out—if the chef faints mid-cook or drops the plate, a backup chef re-makes the exact dish cleanly without serving two plates.
+- **Links:** [[phase-3]], [[BullMQ Idempotency]]

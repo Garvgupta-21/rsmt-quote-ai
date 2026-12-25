@@ -162,6 +162,7 @@ curl -s -c /tmp/sales.cookies -X POST http://localhost:3001/auth/login \
 
 ## 8. Honest Limits
 - Scanned PDFs (`samples/05-scanned-empty.pdf`) are flagged `NEEDS_OCR`, and actual OCR/vision extraction will be wired in Phase 4 when the Gemini LLM adapter is added.
+- Hybrid PDF pages (a page with >25 characters of typed intro text *plus* an embedded screenshot/image of a BOQ table) won't trigger the `< 25` char `NEEDS_OCR` heuristic yet (would require inspecting `pdfjs-dist` image operators).
 - Polling `GET /rfqs/:id` is used instead of WebSockets/SSE (sufficient for Phase 3).
 
 ---
