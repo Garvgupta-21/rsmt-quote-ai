@@ -6,6 +6,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   vector,
 } from "drizzle-orm/pg-core";
@@ -93,4 +94,63 @@ export const sessions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("sessions_user_id_idx").on(table.userId)]
+);
+
+export const rfqs = pgTable("rfqs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  title: text("title").notNull(),
+  source: text("source").notNull().default("upload"),
+  status: text("status").notNull().default("received"),
+  customerId: uuid("customer_id").references(() => customers.id),
+  createdByUserId: uuid("created_by_user_id")
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const rfqDocuments = pgTable(
+  "rfq_documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rfqId: uuid("rfq_id")
+      .notNull()
+      .references(() => rfqs.id, { onDelete: "cascade" }),
+    // Set when an .eml email spawns child attachment documents (T3.3)
+    parentDocumentId: uuid("parent_document_id"),
+    originalFilename: text("original_filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    storageKey: text("storage_key").notNull(),
+    status: text("status").notNull().default("UPLOADED"),
+    parseVersion: integer("parse_version").notNull().default(1),
+    errorMessage: text("error_message"),
+    requestId: text("request_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Duplicate rule (T3.8): same SHA-256 hash on the same RFQ is not stored/processed twice
+    uniqueIndex("rfq_documents_rfq_sha256_uidx").on(table.rfqId, table.sha256),
+    // Sweeper index (T3.7): quickly find documents stuck in UPLOADED
+    index("rfq_documents_status_idx").on(table.status),
+  ]
+);
+
+export const documentBlocks = pgTable(
+  "document_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => rfqDocuments.id, { onDelete: "cascade" }),
+    blockIndex: integer("block_index").notNull(),
+    blockId: text("block_id").notNull(),
+    kind: text("kind").notNull(),
+    text: text("text").notNull(),
+    location: jsonb("location").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("document_blocks_doc_idx").on(table.documentId, table.blockIndex)]
 );

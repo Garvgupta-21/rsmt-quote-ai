@@ -17,6 +17,8 @@ const envSchema = z.object({
   DEMO_ENGINEER_PASSWORD: z.string().min(8).optional(),
   DEMO_MANAGER_PASSWORD: z.string().min(8).optional(),
   DEMO_ADMIN_PASSWORD: z.string().min(8).optional(),
+  STORAGE_DIR: z.string().min(1).default("./uploads"),
+  MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(100).default(15),
 });
 
 export type Env = z.infer<typeof envSchema>;

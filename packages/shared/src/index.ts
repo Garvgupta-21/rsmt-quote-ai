@@ -16,6 +16,10 @@ export {
   type Role,
   type Permission,
 } from "./rbac.js";
+export {
+  LocalDiskStorageAdapter,
+  type StorageAdapter,
+} from "./storage.js";
 
 export const PRODUCT_FAMILIES = [
   "foundation_anchor_bolt",
