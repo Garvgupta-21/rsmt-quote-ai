@@ -67,3 +67,12 @@ status: active
 - **Why:** Non-Negotiable Rule #1 requires every extracted spec to carry its exact `sourceText` and let a human verify where it came from. Saving `{ page: 3 }` or `{ sheet: "BOQ", cell: "C14" }` lets the Phase 6 UI jump/highlight the exact cell or page where `"500 anchor bolt"` appeared.
 - **Cost:** Slightly larger `document_blocks` table and per-parser location formatting.
 - **Change my mind:** Never — without location metadata, engineers cannot audit extracted numbers on 40-page BOQs.
+
+## 8. File Upload Security: Magic Bytes Only vs 3-Layer Defense-in-Depth
+- **Options:**
+  1. **3-Layer Defense-in-Depth:** (1) Magic-byte check (`file-type`) at upload, (2) strict structural parsing (`pdf-parse` / `exceljs`) in the isolated worker throwing `UnrecoverableError` on malformed files, and (3) never executing uploads—only extracting plain text wrapped as untrusted data.
+  2. Rely solely on file extensions (`.pdf`) or magic bytes alone without structural parser failure handling.
+- **Choice:** Option 1 — 3-Layer Defense-in-Depth.
+- **Why:** An attacker can spoof the first few bytes (e.g., prepending `%PDF-1.4` to a `.txt` file) to bypass magic-byte checks. Magic bytes still stop accidental/lazy spoofs (`T3.4`) in <1ms at the API door, while strict structural parsing in the worker catches spoofed headers without crashing the API, and text-only extraction prevents code execution.
+- **Cost:** Both the API upload handler and worker parsers must explicitly validate and handle malformed inputs.
+- **Change my mind:** Never — single-layer file checks are trivially bypassed.
