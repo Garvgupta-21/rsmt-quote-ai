@@ -134,3 +134,13 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **`202 Accepted`** | HTTP status meaning *"I received and saved your file, and a background worker is processing it—poll `GET /rfqs/:id` for progress."* |
 | **SHA-256 Deduplication** | Computing a 64-character cryptographic fingerprint of file bytes so uploading the exact same file twice to one RFQ skips duplicate processing. |
 | **Sweeper** | A periodic background check that finds `UPLOADED` documents stuck in PostgreSQL (e.g., if Redis was down during upload) and re-queues them once Redis returns. |
+
+---
+
+## 8. LLM Extraction & Verification Terms (Phase 4)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **[[Evidence-First Schema]]** | Ordering JSON fields as `evidence_quote` → `block_id` → `reason` → `raw_value` so the LLM quotes customer text before guessing a value. |
+| **[[Non-Destructive Correction]]** | Saving an Engineer's fix in `engineer_value` alongside the AI's original `raw_value` instead of overwriting what the customer sent. |
+| **[[Cost Cap (`llm_calls`)]]** | A ledger logging every LLM call's tokens, latency, and paise cost, blocking further AI calls on an RFQ once `MAX_LLM_COST_PAISE_PER_RFQ` is reached. |

@@ -20,7 +20,7 @@ status: active
 | `tsconfig.base.json` | Shared [[Strict TypeScript]] compiler rules. | `strict: true`, `noUncheckedIndexedAccess: true`, `Module: NodeNext` | All workspace `tsconfig.json` files |
 | `eslint.config.mjs` | Shared code-quality linter ("spellcheck for code"). | Bans `any` (`no-explicit-any`) & unused vars (except `_`) | `pnpm lint` |
 | `.gitignore` | Blocks secrets and build outputs from Git. | Ignores `.env`, `node_modules/`, `dist/` | Git |
-| `.env.example` | Safe template of required environment variables (no real secrets). | `DATABASE_URL`, `REDIS_URL`, `GEMINI_API_KEY`, `SESSION_TTL_HOURS`, `DEMO_*_PASSWORD`, `STORAGE_DIR`, `MAX_UPLOAD_MB` | Developers setting up `.env` |
+| `.env.example` | Safe template of required environment variables (no real secrets). | `DATABASE_URL`, `REDIS_URL`, `LLM_PROVIDER`, `MAX_LLM_COST_PAISE_PER_RFQ`, `GEMINI_API_KEY`, `SESSION_TTL_HOURS`, `DEMO_*_PASSWORD`, `STORAGE_DIR`, `MAX_UPLOAD_MB` | Developers setting up `.env` |
 | `README.md` | Fresh-clone quick-start guide (`T1.1`). | Docker, migrate, seed, API boot commands | Developers / reviewers |
 
 ---
@@ -40,12 +40,13 @@ status: active
 
 | File | Purpose (Plain English) | Key Functions / Exports | Called By |
 | :--- | :--- | :--- | :--- |
-| `src/env.ts` | Loads `.env` and validates settings at startup; exits (`1`) if missing. | `loadEnv()`, `loadRootEnvFile()`, `z.coerce.number()`, `STORAGE_DIR`, `MAX_UPLOAD_MB` | `apps/api`, `packages/db` scripts |
+| `src/env.ts` | Loads `.env` and validates settings at startup; exits (`1`) if missing. | `loadEnv()`, `findMonorepoRoot()`, `LLM_PROVIDER`, `MAX_LLM_COST_PAISE_PER_RFQ`, `STORAGE_DIR`, `MAX_UPLOAD_MB` | `apps/api`, `apps/worker`, `packages/db` |
 | `src/logger.ts` | Structured JSON logger + `AsyncLocalStorage` `requestId` context. | `logger`, `getLogger()`, `withRequestContext()`, `getRequestId()` | `apps/api` middleware & routes |
 | `src/rbac.ts` | Single central Role → Permissions map (`SALES`, `ENGINEER`, `MANAGER`, `ADMIN`). | `ROLES`, `PERMISSIONS`, `ROLE_PERMISSIONS`, `hasPermission()`, `isValidRole()` | `packages/core`, `apps/api` |
 | `src/storage.ts` | Pluggable file storage interface + local disk implementation (blocks path traversal). | `StorageAdapter`, `LocalDiskStorageAdapter` (`save`, `read`, `exists`, `resolveSafePath`) | `apps/api` (`rfqs.ts`, `index.ts`) |
-| `src/queue.ts` | Shared BullMQ queue name, job payload type, and hyphenated `jobId` builder. | `PARSE_DOCUMENT_QUEUE`, `ParseDocumentJobData`, `buildParseJobId()` | `apps/api` (`queue.ts`), `apps/worker` |
-| `src/index.ts` | Barrel export + frozen list of 10 product families. | `PRODUCT_FAMILIES`, re-exports `env`, `logger`, `rbac`, `storage`, `queue` | `packages/db`, `packages/core`, `apps/api` |
+| `src/queue.ts` | Shared BullMQ queue names, IDs-only job payloads, and hyphenated `jobId` builders. | `PARSE_DOCUMENT_QUEUE`, `EXTRACT_SPECS_QUEUE`, `buildParseJobId()`, `buildExtractJobId()` | `apps/api` (`queue.ts`), `apps/worker` |
+| `src/extraction.ts` | Evidence-first Zod contract (`evidence_quote` → `reason` → `raw_value` → `status`) for LLM output. | `SPEC_STATUSES`, `extractedSpecFieldSchema`, `extractedLineSchema`, `extractionResponseSchema` | `apps/worker`, `packages/core` |
+| `src/index.ts` | Barrel export + frozen list of 10 product families. | `PRODUCT_FAMILIES`, re-exports `env`, `logger`, `rbac`, `storage`, `queue`, `extraction` | `packages/db`, `packages/core`, `apps/api`, `apps/worker` |
 
 ---
 
@@ -55,13 +56,13 @@ status: active
 | File | Purpose (Plain English) | Key Functions / Tables | Called By |
 | :--- | :--- | :--- | :--- |
 | `drizzle.config.ts` | Drizzle Kit configuration pointing to `schema.ts` & `./drizzle`. | `dialect: "postgresql"`, `schema: "./src/schema.ts"` | `pnpm db:generate` |
-| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems` ([[Integer Paise]], `JSONB` + GIN, `vector(768)`), `customers`, `auditEvents`, `users`, `sessions`, `rfqs`, `rfqDocuments` (`(rfqId, sha256)` unique), `documentBlocks` | `apps/api`, `migrate.ts`, `seed*.ts` |
+| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems` ([[Integer Paise]], `JSONB` + GIN, `vector(768)`), `customers`, `auditEvents`, `users`, `sessions`, `rfqs`, `rfqDocuments`, `documentBlocks`, `rfqLines`, `lineSpecs`, `llmCalls` | `apps/api`, `apps/worker`, `migrate.ts` |
 | `src/client.ts` | Creates `pg.Pool` (max 10) and Drizzle DB instance. | `createDbPool()`, `createDb()` | `apps/api`, `migrate.ts`, `seed*.ts` |
 | `src/password.ts` | [[Argon2id]] password hashing & verification (kept out of `shared` for browser safety). | `hashPassword()` (64 MiB), `verifyPassword()` | `seed-users.ts`, `apps/api` (`auth.ts`) |
 | `src/migrate.ts` | Applies `.sql` files from `drizzle/` to PostgreSQL. | `runMigrations()` | `pnpm db:migrate` |
 | `src/seed.ts` | Idempotent 60-item catalog + 3-customer seed (`onConflictDoNothing`). | `seed()` | `pnpm db:seed` |
 | `src/seed-users.ts` | Idempotent 4-role demo user seed reading passwords from `.env`. | `seedUsers()` | `pnpm db:seed:users` |
-| `drizzle/0000_*.sql`, `0001_*.sql`, `0002_*.sql` | Generated PostgreSQL migration files. | `0000`: catalog/customers/audit; `0001`: `users`/`sessions`; `0002`: `rfqs`/`rfq_documents`/`document_blocks` | `migrate.ts` |
+| `drizzle/0000_*.sql`–`0003_*.sql` | Generated PostgreSQL migration files. | `0000`: catalog/customers/audit; `0001`: `users`/`sessions`; `0002`: `rfqs`/`rfq_documents`/`document_blocks`; `0003`: `rfq_lines`/`line_specs`/`llm_calls` | `migrate.ts` |
 
 ---
 
