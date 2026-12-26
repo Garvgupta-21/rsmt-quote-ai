@@ -92,7 +92,7 @@ status: active
 | `src/services/queue.ts`            | BullMQ producer + 1.5s timeout enqueue + `UPLOADED` sweeper for Redis outages.                                    | `createParseQueue()`, `enqueueParseDocument()`, `startUploadedSweeper()` (`T3.7`)                                                     | `routes/rfqs.ts`, `index.ts`                           |
 | `src/routes/health.ts`             | Real dependency health check with 1.5s timeouts (`200` or `503`).                                                 | `GET /health` (`publicRoute`)                                                                                                         | Load balancers / `T1.2`, `T1.3`                        |
 | `src/routes/auth.ts`               | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile.                                | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me`                                                              | Clients / `T2.1`, `T2.6`                               |
-| `src/routes/rfqs.ts`               | Multipart upload (`202`), SHA-256 duplicate check, status polling, and block viewer.                              | `POST /rfqs` (`rfq:upload`), `GET /rfqs/:id` (`rfq:read`), `GET /rfqs/:id/documents/:docId/blocks` (`rfq:read`)                       | Clients / `T3.1`–`T3.8`                                |
+| `src/routes/rfqs.ts`               | Multipart upload (`202`), SHA-256 duplicate check (`(rfqId, sha256)` + 5-min `(userId, sha256)` double-click guard with `?force=true`), polling, blocks, extracted lines, and Engineer correction. | `POST /rfqs`, `GET /rfqs/:id`, `GET /rfqs/:id/documents/:docId/blocks`, `GET /rfqs/:id/lines`, `PATCH /rfqs/:id/lines/:lineId/specs/:field` | Clients / `T3.1`–`T4.7`                                |
 | `src/routes/admin.ts`              | Admin audit viewer, live user role updater, and failed BullMQ job retry.                                          | `GET /admin/audit-events`, `PATCH /admin/users/:id/role`, `GET /admin/jobs/failed`, `POST /admin/jobs/:id/retry`                      | Admin / Manager / `T2.2`–`T2.4`                        |
 
 ---
@@ -111,7 +111,17 @@ status: active
 | `src/llm/adapter.ts` | Universal `LlmAdapter` interface standardizing input, JSON output, tokens, latency, and `costPaise`. | `LlmAdapter`, `LlmExtractInput`, `LlmExtractResult` | `gemini.ts`, `fake.ts`, `llm/index.ts` |
 | `src/llm/gemini.ts` | Real Gemini provider using `@google/genai` with `responseMimeType: "application/json"`, `<untrusted_rfq_blocks>`, and `usageMetadata` cost tracking. | `GeminiLlmAdapter` | `llm/index.ts` |
 | `src/llm/fake.ts` | Zero-cost offline provider returning deterministic recorded answers (plus `FAKE_HALLUCINATION_TEST` hook for `T4.6`). | `FakeLlmAdapter` | `llm/index.ts` |
-| `src/llm/index.ts` | Factory picking `Fake` or `Gemini` from `env.LLM_PROVIDER` and loading versioned prompt files. | `createLlmAdapter()`, `loadPromptTemplate()` | `apps/worker` (Phase 4D) |
+| `src/llm/index.ts` | Factory picking `Fake` or `Gemini` from `env.LLM_PROVIDER` and loading versioned prompt files. | `createLlmAdapter()`, `loadPromptTemplate()` | `extractWorker.ts` |
+| `src/extractWorker.ts` | BullMQ `extract-specs` worker: cost cap, 1 validation retry, evidence check, normalizer, row reconciliation, `llm_calls` logging. | `startExtractWorker()`, `getRfqSpendPaise()` | `apps/worker/src/index.ts` |
+
+---
+
+## 8. `prompts/`
+**Why this folder is separate:** Stores versioned AI system prompts (`extract-specs.v1.md`) as plain markdown outside TypeScript code so prompt changes are diffable in Git and logged by version in `llm_calls`.
+
+| File | Purpose (Plain English) | Key Rules | Called By |
+| :--- | :--- | :--- | :--- |
+| `extract-specs.v1.md` | Version 1 spec-extraction prompt with `<untrusted_rfq_blocks>` isolation. | Evidence-first field order; never invent missing specs | `loadPromptTemplate("v1")` |
 
 ---
 

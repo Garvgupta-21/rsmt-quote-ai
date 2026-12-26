@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PRODUCT_FAMILIES } from "./index.js";
+import { PRODUCT_FAMILIES } from "./families.js";
 
 export const SPEC_STATUSES = ["explicit", "inferred", "missing", "conflict"] as const;
 export type SpecStatus = (typeof SPEC_STATUSES)[number];

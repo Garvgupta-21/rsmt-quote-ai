@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import type { Queue } from "bullmq";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
 import {
@@ -108,6 +108,41 @@ export function createRfqsRouter(
           return;
         }
       } else {
+        // Guard against accidental double-clicks / repeated uploads by the same user within 5 minutes
+        const forceNew = req.query.force === "true";
+        if (!forceNew) {
+          const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+          const recentDup = await db
+            .select({
+              id: rfqDocuments.id,
+              rfqId: rfqDocuments.rfqId,
+              status: rfqDocuments.status,
+            })
+            .from(rfqDocuments)
+            .innerJoin(rfqs, eq(rfqDocuments.rfqId, rfqs.id))
+            .where(
+              and(
+                eq(rfqs.createdByUserId, req.user!.id),
+                eq(rfqDocuments.sha256, sha256),
+                gt(rfqDocuments.createdAt, fiveMinutesAgo)
+              )
+            )
+            .orderBy(desc(rfqDocuments.createdAt))
+            .limit(1);
+
+          if (recentDup[0]) {
+            res.status(202).json({
+              rfqId: recentDup[0].rfqId,
+              documentId: recentDup[0].id,
+              status: recentDup[0].status,
+              duplicate: true,
+              message:
+                "Same file was already uploaded recently; pass ?force=true to create a new RFQ anyway.",
+            });
+            return;
+          }
+        }
+
         const title =
           typeof req.body?.title === "string" && req.body.title.trim().length > 0
             ? req.body.title.trim()

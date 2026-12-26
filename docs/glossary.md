@@ -113,6 +113,19 @@ Plain-English definitions of every business, tax, engineering, and system term u
 
 ---
 
+## 8. LLM Extraction, Evidence & Guardrail Terms (Phase 4)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **Evidence-First Schema** | Ordering JSON fields as `evidence_quote -> block_id -> reason -> raw_value -> status` so the AI grounds on customer text before guessing a value. |
+| **Evidence Check** | Deterministic substring verification (`verifyEvidenceQuote`) confirming the AI's `evidence_quote` literally appears in that `document_blocks` row. |
+| **Unit Normalizer** | Pure TypeScript functions converting `"2 dozen"`, `"3 mtr"`, `"1.5 MT"`, `"M20x150"` into standard units (`24 pcs`, `3000 mm`, `1500 kg`) while keeping `raw_value`. |
+| **Row Reconciliation** | Comparing `expectedTableDataRows` from Excel against `linesExtracted` so truncated/dropped rows trigger a visible warning (`T4.4`). |
+| **`llm_calls` Ledger** | Database log tracking prompt version, model, tokens, latency, integer-paise cost, and outcome (`success`, `retried_success`, `cost_capped`) per RFQ. |
+| **[[Prompt Injection Guardrails]]** | Multi-layer defense (`<untrusted_rfq_blocks>` tags + Zod schema with no `price`/`status` fields + plain-code verification) blocking hidden instructions in PDFs. |
+
+---
+
 ## 6. User Roles & Access Control (Phase 2)
 
 | Role / Term | Plain-English Definition |
