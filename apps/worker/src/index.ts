@@ -10,15 +10,19 @@ import {
   rfqs,
 } from "@rsmt/db";
 import {
+  buildExtractJobId,
   buildParseJobId,
+  EXTRACT_SPECS_QUEUE,
   getLogger,
   loadEnv,
   LocalDiskStorageAdapter,
   logger,
   PARSE_DOCUMENT_QUEUE,
   withRequestContext,
+  type ExtractSpecsJobData,
   type ParseDocumentJobData,
 } from "@rsmt/shared";
+import { startExtractWorker } from "./extractWorker.js";
 import { parseDocumentBuffer, PermanentParseError } from "./parsers/index.js";
 
 const env = loadEnv();
@@ -41,6 +45,16 @@ const childQueue = new Queue<ParseDocumentJobData>(PARSE_DOCUMENT_QUEUE, {
   connection: workerRedis,
   defaultJobOptions: {
     attempts: 3,
+    backoff: { type: "exponential", delay: 2000 },
+    removeOnComplete: { count: 200 },
+    removeOnFail: false,
+  },
+});
+
+const extractQueue = new Queue<ExtractSpecsJobData>(EXTRACT_SPECS_QUEUE, {
+  connection: workerRedis,
+  defaultJobOptions: {
+    attempts: 2,
     backoff: { type: "exponential", delay: 2000 },
     removeOnComplete: { count: 200 },
     removeOnFail: false,
@@ -161,6 +175,20 @@ async function processParseJob(job: Job<ParseDocumentJobData>): Promise<void> {
       });
     }
 
+    // Chain Phase 4 spec extraction automatically after parsing succeeds
+    if (parseResult.blocks.length > 0) {
+      await extractQueue.add(
+        "extract",
+        {
+          rfqId,
+          documentId,
+          requestId,
+          version: doc.parseVersion,
+        },
+        { jobId: buildExtractJobId(documentId, doc.parseVersion) }
+      );
+    }
+
     log.info(
       {
         documentId,
@@ -211,12 +239,16 @@ worker.on("failed", (job, err) => {
   }
 });
 
+const extractWorker = startExtractWorker(db, workerRedis, env);
+
 logger.info({ queue: PARSE_DOCUMENT_QUEUE }, "Parse worker started and listening");
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, "Shutting down parse worker gracefully");
   await worker.close();
+  await extractWorker.close();
   await childQueue.close();
+  await extractQueue.close();
   await Promise.allSettled([workerRedis.quit(), pool.end()]);
   process.exit(0);
 }

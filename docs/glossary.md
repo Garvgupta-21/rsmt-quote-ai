@@ -113,6 +113,19 @@ Plain-English definitions of every business, tax, engineering, and system term u
 
 ---
 
+## 8. LLM Extraction, Evidence & Guardrail Terms (Phase 4)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **Evidence-First Schema** | Ordering JSON fields as `evidence_quote -> block_id -> reason -> raw_value -> status` so the AI grounds on customer text before guessing a value. |
+| **Evidence Check** | Deterministic substring verification (`verifyEvidenceQuote`) confirming the AI's `evidence_quote` literally appears in that `document_blocks` row. |
+| **Unit Normalizer** | Pure TypeScript functions converting `"2 dozen"`, `"3 mtr"`, `"1.5 MT"`, `"M20x150"` into standard units (`24 pcs`, `3000 mm`, `1500 kg`) while keeping `raw_value`. |
+| **Row Reconciliation** | Comparing `expectedTableDataRows` from Excel against `linesExtracted` so truncated/dropped rows trigger a visible warning (`T4.4`). |
+| **`llm_calls` Ledger** | Database log tracking prompt version, model, tokens, latency, integer-paise cost, and outcome (`success`, `retried_success`, `cost_capped`) per RFQ. |
+| **[[Prompt Injection Guardrails]]** | Multi-layer defense (`<untrusted_rfq_blocks>` tags + Zod schema with no `price`/`status` fields + plain-code verification) blocking hidden instructions in PDFs. |
+
+---
+
 ## 6. User Roles & Access Control (Phase 2)
 
 | Role / Term | Plain-English Definition |
@@ -134,3 +147,17 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **`202 Accepted`** | HTTP status meaning *"I received and saved your file, and a background worker is processing it—poll `GET /rfqs/:id` for progress."* |
 | **SHA-256 Deduplication** | Computing a 64-character cryptographic fingerprint of file bytes so uploading the exact same file twice to one RFQ skips duplicate processing. |
 | **Sweeper** | A periodic background check that finds `UPLOADED` documents stuck in PostgreSQL (e.g., if Redis was down during upload) and re-queues them once Redis returns. |
+
+---
+
+## 8. LLM Extraction & Verification Terms (Phase 4)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **[[Evidence-First Schema]]** | Ordering JSON fields as `evidence_quote` → `block_id` → `reason` → `raw_value` so the LLM quotes customer text before guessing a value. |
+| **[[Non-Destructive Correction]]** | Saving an Engineer's fix in `engineer_value` alongside the AI's original `raw_value` instead of overwriting what the customer sent. |
+| **[[Cost Cap (`llm_calls`)]]** | A ledger logging every LLM call's tokens, latency, and paise cost, blocking further AI calls on an RFQ once `MAX_LLM_COST_PAISE_PER_RFQ` is reached. |
+| **Deterministic Unit Normalizer** | Pure TypeScript regex/math functions (`packages/core/src/normalizer.ts`) that convert `"2 dozen"` → `24 pcs` or `"3 mtr"` → `3000 mm` while keeping `raw_value` intact. |
+| **Substring Evidence Verification** | A plain-code check (`verifyEvidenceQuote`) that drops any AI-extracted spec whose `evidence_quote` does not literally appear in the claimed `document_blocks` row. |
+| **Row-Count Reconciliation** | Counting Excel `dataRows` sent into the LLM vs `lines` returned out, raising a visible warning if any rows were dropped (`T4.4`). |
+| **Versioned Prompt & Fake Provider** | Storing prompts in `prompts/extract-specs.v1.md` (tracked in `llm_calls`) and providing `FakeLlmAdapter` behind `LlmAdapter` for ₹0 offline testing. |

@@ -9,6 +9,8 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required (e.g. postgresql://user:pass@localhost:5432/db)"),
   REDIS_URL: z.string().min(1, "REDIS_URL is required (e.g. redis://localhost:6379)"),
+  LLM_PROVIDER: z.enum(["fake", "gemini"]).default("fake"),
+  MAX_LLM_COST_PAISE_PER_RFQ: z.coerce.number().int().min(1).default(500),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
   GEMINI_EMBEDDING_MODEL: z.string().min(1).default("gemini-embedding-001"),

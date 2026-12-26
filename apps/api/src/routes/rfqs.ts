@@ -1,9 +1,18 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import type { Queue } from "bullmq";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm";
 import multer from "multer";
-import { documentBlocks, rfqDocuments, rfqs, type DbClient } from "@rsmt/db";
+import { z } from "zod";
+import {
+  documentBlocks,
+  lineSpecs,
+  llmCalls,
+  rfqDocuments,
+  rfqLines,
+  rfqs,
+  type DbClient,
+} from "@rsmt/db";
 import {
   getRequestId,
   type Env,
@@ -99,6 +108,41 @@ export function createRfqsRouter(
           return;
         }
       } else {
+        // Guard against accidental double-clicks / repeated uploads by the same user within 5 minutes
+        const forceNew = req.query.force === "true";
+        if (!forceNew) {
+          const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+          const recentDup = await db
+            .select({
+              id: rfqDocuments.id,
+              rfqId: rfqDocuments.rfqId,
+              status: rfqDocuments.status,
+            })
+            .from(rfqDocuments)
+            .innerJoin(rfqs, eq(rfqDocuments.rfqId, rfqs.id))
+            .where(
+              and(
+                eq(rfqs.createdByUserId, req.user!.id),
+                eq(rfqDocuments.sha256, sha256),
+                gt(rfqDocuments.createdAt, fiveMinutesAgo)
+              )
+            )
+            .orderBy(desc(rfqDocuments.createdAt))
+            .limit(1);
+
+          if (recentDup[0]) {
+            res.status(202).json({
+              rfqId: recentDup[0].rfqId,
+              documentId: recentDup[0].id,
+              status: recentDup[0].status,
+              duplicate: true,
+              message:
+                "Same file was already uploaded recently; pass ?force=true to create a new RFQ anyway.",
+            });
+            return;
+          }
+        }
+
         const title =
           typeof req.body?.title === "string" && req.body.title.trim().length > 0
             ? req.body.title.trim()
@@ -242,6 +286,119 @@ export function createRfqsRouter(
         .orderBy(asc(documentBlocks.blockIndex));
 
       res.json({ documentId: docId, blocks });
+    }
+  );
+
+  router.get(
+    "/rfqs/:id/lines",
+    authenticate(db),
+    requirePermission("rfq:read"),
+    async (req: Request, res: Response) => {
+      const rfqId = String(req.params.id ?? "");
+      const lines = await db
+        .select()
+        .from(rfqLines)
+        .where(eq(rfqLines.rfqId, rfqId))
+        .orderBy(asc(rfqLines.lineNumber));
+
+      const lineIds = lines.map((l) => l.id);
+      const specsByLine = new Map<string, Array<typeof lineSpecs.$inferSelect>>();
+      if (lineIds.length > 0) {
+        const specs = await db
+          .select()
+          .from(lineSpecs)
+          .where(inArray(lineSpecs.lineId, lineIds));
+        for (const spec of specs) {
+          const list = specsByLine.get(spec.lineId) ?? [];
+          list.push(spec);
+          specsByLine.set(spec.lineId, list);
+        }
+      }
+
+      const calls = await db
+        .select()
+        .from(llmCalls)
+        .where(eq(llmCalls.rfqId, rfqId))
+        .orderBy(desc(llmCalls.createdAt));
+
+      const totalCostPaise = calls.reduce((acc, c) => acc + c.costPaise, 0);
+
+      res.json({
+        rfqId,
+        lines: lines.map((l) => ({
+          ...l,
+          specs: specsByLine.get(l.id) ?? [],
+        })),
+        llmCalls: calls,
+        totalCostPaise,
+      });
+    }
+  );
+
+  const correctionSchema = z.object({
+    engineerValue: z.string().min(1),
+    engineerNote: z.string().optional(),
+  });
+
+  router.patch(
+    "/rfqs/:id/lines/:lineId/specs/:field",
+    authenticate(db),
+    requirePermission("spec:confirm"),
+    async (req: Request, res: Response) => {
+      const parsed = correctionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "engineerValue is required" });
+        return;
+      }
+
+      const rfqId = String(req.params.id ?? "");
+      const lineId = String(req.params.lineId ?? "");
+      const fieldName = String(req.params.field ?? "");
+
+      const lineRows = await db
+        .select({ id: rfqLines.id })
+        .from(rfqLines)
+        .where(and(eq(rfqLines.id, lineId), eq(rfqLines.rfqId, rfqId)))
+        .limit(1);
+
+      if (!lineRows[0]) {
+        res.status(404).json({ error: "RFQ line not found" });
+        return;
+      }
+
+      // Non-destructive update: stores engineerValue alongside original rawValue
+      const [updated] = await db
+        .update(lineSpecs)
+        .set({
+          engineerValue: parsed.data.engineerValue,
+          engineerNote: parsed.data.engineerNote ?? null,
+          correctedByUserId: req.user!.id,
+          correctedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(lineSpecs.lineId, lineId), eq(lineSpecs.fieldName, fieldName)))
+        .returning();
+
+      if (!updated) {
+        res.status(404).json({ error: `Spec field '${fieldName}' not found on line` });
+        return;
+      }
+
+      await recordAuditEvent(db, {
+        entityType: "line_spec",
+        entityId: updated.id,
+        action: "spec.corrected",
+        actorRole: req.user!.role,
+        payload: {
+          rfqId,
+          lineId,
+          fieldName,
+          originalRawValue: updated.rawValue,
+          engineerValue: updated.engineerValue,
+        },
+      });
+
+      res.json({ spec: updated });
     }
   );
 
