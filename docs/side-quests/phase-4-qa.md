@@ -30,3 +30,8 @@ status: active
 - **Answer:** It compares `expectedDataRows` (data rows in the Excel sheet, excluding the header row) against `extractedLinesCount` (lines returned by the AI across all 25-row chunks). If they don't match (e.g., 140 rows in vs 138 lines out), it emits a visible `"Row-count mismatch"` warning so an Engineer checks before quoting.
 - **Analogy:** Counting 140 boxes onto a delivery truck and counting 138 off at the warehouse—the clipboard immediately flags 2 missing boxes instead of letting them vanish silently.
 - **Links:** [[phase-4]], [[phase-4|Phase 4 Decisions]]
+
+### Q: Why abort extraction on `MAX_LLM_COST_PAISE_PER_RFQ` (`cost_capped`) or after 1 validation retry if we need the file processed?
+- **Answer:** Both act as emergency circuit breakers for abnormal cases—a 500-page wrong upload, a runaway retry loop draining free-tier quota, or garbled text failing Zod twice in a row. Normal RFQs cost 1–15 paise and never hit the ₹5 cap, while failed ones stop cleanly for human/Admin inspection instead of burning quota.
+- **Analogy:** A fuse box in your house—you want the power on, unless a short circuit draws 10x normal current and risks starting a fire.
+- **Links:** [[phase-4]], [[phase-4|Phase 4 Decisions]]
