@@ -22,9 +22,22 @@ export {
 } from "./storage.js";
 export {
   PARSE_DOCUMENT_QUEUE,
+  EXTRACT_SPECS_QUEUE,
   buildParseJobId,
+  buildExtractJobId,
   type ParseDocumentJobData,
+  type ExtractSpecsJobData,
 } from "./queue.js";
+export {
+  SPEC_STATUSES,
+  extractedSpecFieldSchema,
+  extractedLineSchema,
+  extractionResponseSchema,
+  type SpecStatus,
+  type ExtractedSpecField,
+  type ExtractedLine,
+  type ExtractionResponse,
+} from "./extraction.js";
 
 export const PRODUCT_FAMILIES = [
   "foundation_anchor_bolt",

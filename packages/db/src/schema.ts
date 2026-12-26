@@ -154,3 +154,70 @@ export const documentBlocks = pgTable(
   },
   (table) => [index("document_blocks_doc_idx").on(table.documentId, table.blockIndex)]
 );
+
+export const rfqLines = pgTable(
+  "rfq_lines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rfqId: uuid("rfq_id")
+      .notNull()
+      .references(() => rfqs.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").references(() => rfqDocuments.id, { onDelete: "set null" }),
+    lineNumber: integer("line_number").notNull(),
+    productFamily: text("product_family").notNull(),
+    description: text("description").notNull(),
+    needsReview: boolean("needs_review").notNull().default(true),
+    reviewReasons: jsonb("review_reasons").$type<string[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("rfq_lines_rfq_idx").on(table.rfqId, table.lineNumber)]
+);
+
+export const lineSpecs = pgTable(
+  "line_specs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => rfqLines.id, { onDelete: "cascade" }),
+    fieldName: text("field_name").notNull(),
+    evidenceQuote: text("evidence_quote"),
+    blockId: text("block_id"),
+    reason: text("reason"),
+    rawValue: text("raw_value"),
+    normalizedValue: text("normalized_value"),
+    normalizedUnit: text("normalized_unit"),
+    status: text("status").notNull(), // explicit | inferred | missing | conflict
+    note: text("note"),
+    evidenceVerified: boolean("evidence_verified").notNull().default(false),
+    // Non-destructive Engineer correction stored alongside original rawValue
+    engineerValue: text("engineer_value"),
+    engineerNote: text("engineer_note"),
+    correctedByUserId: uuid("corrected_by_user_id").references(() => users.id),
+    correctedAt: timestamp("corrected_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("line_specs_line_field_uidx").on(table.lineId, table.fieldName)]
+);
+
+export const llmCalls = pgTable(
+  "llm_calls",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rfqId: uuid("rfq_id").references(() => rfqs.id, { onDelete: "set null" }),
+    requestId: text("request_id"),
+    provider: text("provider").notNull(), // fake | gemini
+    promptVersion: text("prompt_version").notNull(),
+    model: text("model").notNull(),
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    latencyMs: integer("latency_ms").notNull().default(0),
+    costPaise: integer("cost_paise").notNull().default(0),
+    outcome: text("outcome").notNull(), // success | retried_success | validation_failed | cost_capped | error
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("llm_calls_rfq_idx").on(table.rfqId)]
+);

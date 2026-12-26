@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "codebase-map.md",
+                "file": "glossary.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "codebase-map"
+              "title": "glossary"
             }
           }
         ]
@@ -190,9 +190,10 @@
   },
   "active": "f8df49fd9f109fb7",
   "lastOpenFiles": [
+    "side-quests/phase-4-qa.md",
+    "codebase-map.md",
     "decisions/phase-4.md",
     "architecture.md",
-    "codebase-map.md",
     "phases/phase-3.md",
     "decisions/phase-3.md",
     "state-machine.md",
