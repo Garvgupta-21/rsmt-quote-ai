@@ -10,6 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@rsmt/core": "workspace:*",
     "@rsmt/db": "workspace:*",
     "@rsmt/shared": "workspace:*",
     "bullmq": "^5.45.0",
