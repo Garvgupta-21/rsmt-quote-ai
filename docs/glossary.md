@@ -144,3 +144,7 @@ Plain-English definitions of every business, tax, engineering, and system term u
 | **[[Evidence-First Schema]]** | Ordering JSON fields as `evidence_quote` → `block_id` → `reason` → `raw_value` so the LLM quotes customer text before guessing a value. |
 | **[[Non-Destructive Correction]]** | Saving an Engineer's fix in `engineer_value` alongside the AI's original `raw_value` instead of overwriting what the customer sent. |
 | **[[Cost Cap (`llm_calls`)]]** | A ledger logging every LLM call's tokens, latency, and paise cost, blocking further AI calls on an RFQ once `MAX_LLM_COST_PAISE_PER_RFQ` is reached. |
+| **Deterministic Unit Normalizer** | Pure TypeScript regex/math functions (`packages/core/src/normalizer.ts`) that convert `"2 dozen"` → `24 pcs` or `"3 mtr"` → `3000 mm` while keeping `raw_value` intact. |
+| **Substring Evidence Verification** | A plain-code check (`verifyEvidenceQuote`) that drops any AI-extracted spec whose `evidence_quote` does not literally appear in the claimed `document_blocks` row. |
+| **Row-Count Reconciliation** | Counting Excel `dataRows` sent into the LLM vs `lines` returned out, raising a visible warning if any rows were dropped (`T4.4`). |
+| **Versioned Prompt & Fake Provider** | Storing prompts in `prompts/extract-specs.v1.md` (tracked in `llm_calls`) and providing `FakeLlmAdapter` behind `LlmAdapter` for ₹0 offline testing. |

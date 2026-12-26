@@ -72,7 +72,10 @@ status: active
 | File | Purpose (Plain English) | Key Functions / Exports | Called By |
 | :--- | :--- | :--- | :--- |
 | `src/rbac.ts` | Pure business rules for authorization (zero Express/DB imports). | `canApprove(user, quote)` — checks `quote:approve` AND `user.id !== quote.createdByUserId` ([[Record-Level Rule]]) | Phase 5 quote approval service |
-| `src/index.ts` | Barrel export for `@rsmt/core`. | Re-exports `canApprove` | `apps/api`, `apps/worker` |
+| `src/normalizer.ts` | Pure unit & spec normalizer (`"2 dozen"` → `24 pcs`, `"3 mtr"` → `3000 mm`, `"1.5 MT"` → `1500 kg`, `"M20x150"`). | `normalizeSpecValue()`, `parseCombinedDimension()` | `packages/core` (`evidence.ts`) |
+| `src/evidence.ts` | Verifies every `evidence_quote` literally appears in `block_id`, drops ungrounded specs, and flags `8.8`+`SS304` conflicts. | `verifyEvidenceQuote()`, `verifyAndEvaluateLine()`, `normalizeWhitespace()` | `apps/worker` (Phase 4D) |
+| `src/reconcile.ts` | Splits large Excel sheets into 25-row batches (keeping headers) and checks `rowsIn === linesOut`. | `chunkBlocksForExtraction()`, `reconcileRowCount()` | `apps/worker` (Phase 4D) |
+| `src/index.ts` | Barrel export for `@rsmt/core`. | Re-exports `rbac`, `normalizer`, `evidence`, `reconcile` | `apps/api`, `apps/worker` |
 
 ---
 
@@ -105,3 +108,16 @@ status: active
 | `src/parsers/excel.ts` | Multi-sheet `.xlsx` parser; expands merged cells, detects non-row-1 headers, tracks `{ sheet, row, cell }`. | `parseExcelBuffer()` (`exceljs`) | `parsers/index.ts` |
 | `src/parsers/email.ts` | `.eml` parser separating fresh body from quoted replies and extracting attachments. | `parseEmailBuffer()`, `splitEmailReply()` (`mailparser`) | `parsers/index.ts` |
 | `src/parsers/index.ts` | Dispatches by validated `mimeType` to PDF, `.xlsx`, or `.eml` parser. | `parseDocumentBuffer()` | `apps/worker/src/index.ts` |
+| `src/llm/adapter.ts` | Universal `LlmAdapter` interface standardizing input, JSON output, tokens, latency, and `costPaise`. | `LlmAdapter`, `LlmExtractInput`, `LlmExtractResult` | `gemini.ts`, `fake.ts`, `llm/index.ts` |
+| `src/llm/gemini.ts` | Real Gemini provider using `@google/genai` with `responseMimeType: "application/json"`, `<untrusted_rfq_blocks>`, and `usageMetadata` cost tracking. | `GeminiLlmAdapter` | `llm/index.ts` |
+| `src/llm/fake.ts` | Zero-cost offline provider returning deterministic recorded answers (plus `FAKE_HALLUCINATION_TEST` hook for `T4.6`). | `FakeLlmAdapter` | `llm/index.ts` |
+| `src/llm/index.ts` | Factory picking `Fake` or `Gemini` from `env.LLM_PROVIDER` and loading versioned prompt files. | `createLlmAdapter()`, `loadPromptTemplate()` | `apps/worker` (Phase 4D) |
+
+---
+
+## 8. `prompts/`
+**Why this folder is separate:** Keeps AI system prompts as plain, versioned markdown files (`v1`, `v2`) outside TypeScript code so prompt changes are easy to diff in Git and track in `llm_calls.prompt_version`.
+
+| File | Purpose (Plain English) | Key Rules / Exports | Called By |
+| :--- | :--- | :--- | :--- |
+| `extract-specs.v1.md` | Version `v1` extraction instructions for the LLM. | Wraps customer data in `<untrusted_rfq_blocks>`, forbids guessing, enforces `evidence_quote → block_id → reason → raw_value → status` order | `loadPromptTemplate("v1")` in `apps/worker` |
