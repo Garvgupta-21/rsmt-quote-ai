@@ -20,3 +20,7 @@ Thumbs.db
 # Uploads / generated PDFs in local dev
 uploads/
 generated-pdfs/
+
+#Obisidian
+docs/.obsidian/
+docs/side-quests/
