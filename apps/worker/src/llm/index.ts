@@ -16,10 +16,15 @@ export function createLlmAdapter(env: Env): LlmAdapter {
   return new FakeLlmAdapter();
 }
 
-export async function loadPromptTemplate(version = "v1"): Promise<string> {
+export async function loadPromptTemplate(
+  versionOrName = "v1",
+  promptName = "extract-specs"
+): Promise<string> {
+  // Supports both loadPromptTemplate("v1") and loadPromptTemplate("v1", "clarify-ambiguity")
+  const fileName = `${promptName}.${versionOrName}.md`;
   let dir = process.cwd();
   for (let i = 0; i < 6; i++) {
-    const candidate = resolve(dir, `prompts/extract-specs.${version}.md`);
+    const candidate = resolve(dir, `prompts/${fileName}`);
     if (existsSync(candidate)) {
       return readFile(candidate, "utf8");
     }
@@ -27,9 +32,9 @@ export async function loadPromptTemplate(version = "v1"): Promise<string> {
     if (parent === dir) break;
     dir = parent;
   }
-  throw new Error(`Prompt file prompts/extract-specs.${version}.md not found`);
+  throw new Error(`Prompt file prompts/${fileName} not found`);
 }
 
-export type { LlmAdapter, LlmExtractInput, LlmExtractResult } from "./adapter.js";
+export type { LlmAdapter, LlmAmbiguityInput, LlmExtractInput, LlmExtractResult } from "./adapter.js";
 export { FakeLlmAdapter } from "./fake.js";
 export { GeminiLlmAdapter } from "./gemini.js";

@@ -1,5 +1,10 @@
 import type { ExtractedLine, ExtractedSpecField } from "@rsmt/shared";
-import type { LlmAdapter, LlmExtractInput, LlmExtractResult } from "./adapter.js";
+import type {
+  LlmAdapter,
+  LlmAmbiguityInput,
+  LlmExtractInput,
+  LlmExtractResult,
+} from "./adapter.js";
 
 function spec(
   evidenceQuote: string,
@@ -142,6 +147,66 @@ export class FakeLlmAdapter implements LlmAdapter {
       provider: "fake",
       model: "fake-recorded-v1",
       promptTokens: Math.ceil(JSON.stringify(input.blocks).length / 4),
+      completionTokens: Math.ceil(payload.length / 4),
+      latencyMs: Math.max(1, Date.now() - startMs),
+      costPaise: 1,
+    };
+  }
+
+  async interpretAmbiguity(input: LlmAmbiguityInput): Promise<LlmExtractResult> {
+    const startMs = Date.now();
+    const isBeamSupport = /beam\s+forming\s+support/i.test(input.description);
+    const quote = input.description;
+
+    const payload = JSON.stringify({
+      interpretations: isBeamSupport
+        ? [
+            {
+              candidate_family: "formwork_beam_support",
+              label: "Adjustable Telescopic Formwork Prop",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Customers often say 'beam forming support' when ordering adjustable steel props for concrete beam formwork.",
+            },
+            {
+              candidate_family: "formwork_beam_support",
+              label: "Cantilever Beam Support Bracket",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Could refer to fabricated steel brackets bolted to tunnel walls to hold formwork beams.",
+            },
+            {
+              candidate_family: "steel_rib",
+              label: "Tunnel Steel Rib Arch",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "In tunnel headings, permanent/temporary steel ribs are sometimes loosely called beam supports.",
+            },
+          ]
+        : [
+            {
+              candidate_family: "custom_fabricated_part",
+              label: "Custom Fabricated Steel Part (Drawing Required)",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Description does not match a standard catalog fastener.",
+            },
+            {
+              candidate_family: "formwork_beam_support",
+              label: "Standard Formwork / Beam Support",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Could be a standard shoring/formwork support item.",
+            },
+          ],
+      clarification_hint: "Ask the buyer which exact product type and load capacity/drawing applies.",
+    });
+
+    return {
+      rawJsonText: payload,
+      provider: "fake",
+      model: "fake-recorded-v1",
+      promptTokens: Math.ceil(input.description.length / 4),
       completionTokens: Math.ceil(payload.length / 4),
       latencyMs: Math.max(1, Date.now() - startMs),
       costPaise: 1,

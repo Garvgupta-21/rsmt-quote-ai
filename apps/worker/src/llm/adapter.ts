@@ -17,7 +17,15 @@ export interface LlmExtractResult {
   costPaise: number;
 }
 
+export interface LlmAmbiguityInput {
+  promptVersion: string;
+  systemPrompt: string;
+  description: string;
+  blockId: string | null;
+}
+
 export interface LlmAdapter {
   readonly providerName: "fake" | "gemini";
   extractSpecs(input: LlmExtractInput): Promise<LlmExtractResult>;
+  interpretAmbiguity(input: LlmAmbiguityInput): Promise<LlmExtractResult>;
 }

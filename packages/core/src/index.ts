@@ -28,3 +28,9 @@ export {
   type DetectedIssue,
   type LineRuleEvaluation,
 } from "./ruleEngine.js";
+export {
+  buildClarificationDraft,
+  type ClarificationIssueInput,
+  type ClarificationLineInput,
+  type ClarificationDraftResult,
+} from "./clarificationDraft.js";
