@@ -126,6 +126,16 @@ Plain-English definitions of every business, tax, engineering, and system term u
 
 ---
 
+## 9. Rule Engine & Clarification Terms (Phase 5)
+
+| Term | Plain-English Definition |
+| :--- | :--- |
+| **`BLOCKER` vs `WARNING`** | A `BLOCKER` stops quoting (`MISSING_FIELD`, `VAGUE_PRODUCT`, `CONFLICT`, `UNIT_UNCLEAR`, `OUT_OF_RANGE`); a `WARNING` (`ASSUMPTION`) lets quoting proceed with printed disclosure. |
+| **Clarification Draft** | One grouped, numbered, multiple-choice message per RFQ asking for all missing/ambiguous specs—always edited and sent by a human, never auto-sent. |
+| **Non-Destructive Reply Merge** | Uploading a customer's reply to the same RFQ updates only `OPEN` issues and appends old values into `line_specs.previous_values` history (`T5.7`). |
+
+---
+
 ## 6. User Roles & Access Control (Phase 2)
 
 | Role / Term | Plain-English Definition |

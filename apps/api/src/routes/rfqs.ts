@@ -5,12 +5,14 @@ import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
 import {
+  clarifications,
   documentBlocks,
   lineSpecs,
   llmCalls,
   rfqDocuments,
   rfqLines,
   rfqs,
+  specIssues,
   type DbClient,
 } from "@rsmt/db";
 import {
@@ -399,6 +401,163 @@ export function createRfqsRouter(
       });
 
       res.json({ spec: updated });
+    }
+  );
+
+  router.get(
+    "/rfqs/:id/clarifications",
+    authenticate(db),
+    requirePermission("rfq:read"),
+    async (req: Request, res: Response) => {
+      const rfqId = String(req.params.id ?? "");
+      const issues = await db
+        .select()
+        .from(specIssues)
+        .where(eq(specIssues.rfqId, rfqId))
+        .orderBy(asc(specIssues.createdAt));
+
+      const drafts = await db
+        .select()
+        .from(clarifications)
+        .where(eq(clarifications.rfqId, rfqId))
+        .orderBy(desc(clarifications.createdAt));
+
+      res.json({ rfqId, issues, clarifications: drafts });
+    }
+  );
+
+  const editClarificationSchema = z.object({
+    subject: z.string().min(1).optional(),
+    bodyText: z.string().min(1).optional(),
+    action: z.enum(["save", "send"]).default("save"),
+  });
+
+  router.patch(
+    "/rfqs/:id/clarifications/:clarId",
+    authenticate(db),
+    requirePermission("clarification:send"),
+    async (req: Request, res: Response) => {
+      const parsed = editClarificationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Invalid clarification payload" });
+        return;
+      }
+
+      const rfqId = String(req.params.id ?? "");
+      const clarId = String(req.params.clarId ?? "");
+
+      const isSend = parsed.data.action === "send";
+      const [updated] = await db
+        .update(clarifications)
+        .set({
+          ...(parsed.data.subject ? { subject: parsed.data.subject } : {}),
+          ...(parsed.data.bodyText ? { bodyText: parsed.data.bodyText } : {}),
+          editedByUserId: req.user!.id,
+          ...(isSend
+            ? { status: "SENT", sentByUserId: req.user!.id, sentAt: new Date() }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(clarifications.id, clarId), eq(clarifications.rfqId, rfqId)))
+        .returning();
+
+      if (!updated) {
+        res.status(404).json({ error: "Clarification draft not found" });
+        return;
+      }
+
+      await recordAuditEvent(db, {
+        entityType: "clarification",
+        entityId: updated.id,
+        action: isSend ? "clarification.sent" : "clarification.edited",
+        actorRole: req.user!.role,
+        payload: { rfqId, status: updated.status },
+      });
+
+      res.json({ clarification: updated });
+    }
+  );
+
+  const assumptionSchema = z.object({
+    fieldName: z.string().min(1),
+    assumedValue: z.string().min(1),
+    reason: z.string().min(1),
+  });
+
+  router.post(
+    "/rfqs/:id/lines/:lineId/assumptions",
+    authenticate(db),
+    requirePermission("spec:confirm"),
+    async (req: Request, res: Response) => {
+      const parsed = assumptionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "fieldName, assumedValue, and reason are required" });
+        return;
+      }
+
+      const rfqId = String(req.params.id ?? "");
+      const lineId = String(req.params.lineId ?? "");
+
+      const [line] = await db
+        .select()
+        .from(rfqLines)
+        .where(and(eq(rfqLines.id, lineId), eq(rfqLines.rfqId, rfqId)))
+        .limit(1);
+
+      if (!line) {
+        res.status(404).json({ error: "RFQ line not found" });
+        return;
+      }
+
+      const [assumption] = await db
+        .insert(specIssues)
+        .values({
+          rfqId,
+          lineId,
+          fieldName: parsed.data.fieldName,
+          code: "ASSUMPTION",
+          severity: "WARNING",
+          status: "OPEN",
+          message: `Assumed ${parsed.data.fieldName} = ${parsed.data.assumedValue} (${parsed.data.reason})`,
+          evidence: [{ approvedBy: req.user!.id, reason: parsed.data.reason }],
+          resolvedByUserId: req.user!.id,
+          resolvedAt: new Date(),
+        })
+        .returning();
+
+      // Also resolve any open MISSING_FIELD blocker for that field and store engineerValue
+      await db
+        .update(specIssues)
+        .set({ status: "RESOLVED", resolvedByUserId: req.user!.id, resolvedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(specIssues.lineId, lineId),
+            eq(specIssues.fieldName, parsed.data.fieldName),
+            eq(specIssues.code, "MISSING_FIELD"),
+            eq(specIssues.status, "OPEN")
+          )
+        );
+
+      await db
+        .update(lineSpecs)
+        .set({
+          engineerValue: parsed.data.assumedValue,
+          engineerNote: `ASSUMPTION: ${parsed.data.reason}`,
+          correctedByUserId: req.user!.id,
+          correctedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(lineSpecs.lineId, lineId), eq(lineSpecs.fieldName, parsed.data.fieldName)));
+
+      await recordAuditEvent(db, {
+        entityType: "spec_issue",
+        entityId: assumption!.id,
+        action: "spec.assumption_recorded",
+        actorRole: req.user!.role,
+        payload: { rfqId, lineId, ...parsed.data },
+      });
+
+      res.status(201).json({ assumption });
     }
   );
 

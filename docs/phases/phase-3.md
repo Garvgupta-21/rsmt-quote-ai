@@ -91,22 +91,22 @@ curl -s -c /tmp/sales.cookies -X POST http://localhost:3001/auth/login \
   ```bash
   curl -i -b /tmp/sales.cookies -F "file=@samples/01-normal-rfq.pdf" http://localhost:3001/rfqs
   # Copy rfqId from response, then poll:
-  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID>
+  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID> | python3 -m json.tool
   ```
   - **Expected:** `202 Accepted` in <1s; polling shows `status: "PARSED"`, `blockCount: 1`.
 
 - **T3.2 (Messy Excel → sheet & cell locations preserved):**
   ```bash
-  curl -s -b /tmp/sales.cookies -F "file=@samples/02-messy-boq.xlsx" http://localhost:3001/rfqs
+  curl -s -b /tmp/sales.cookies -F "file=@samples/02-messy-boq.xlsx" http://localhost:3001/rfqs | python3 -m json.tool
   # Poll GET /rfqs/<RFQ_ID> for <DOC_ID>, then inspect blocks:
-  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID>/documents/<DOC_ID>/blocks
+  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID>/documents/<DOC_ID>/blocks | python3 -m json.tool
   ```
   - **Expected:** Every row appears with `location.sheet` (`"Tunnel_BOQ"` / `"Delivery_Notes"`), `location.row`, and `location.cell` (`"A4"`, `"A5"`, etc.).
 
 - **T3.3 (`.eml` with attachment → 2 linked documents):**
   ```bash
-  curl -s -b /tmp/sales.cookies -F "file=@samples/03-rfq-with-attachment.eml" http://localhost:3001/rfqs
-  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID>
+  curl -s -b /tmp/sales.cookies -F "file=@samples/03-rfq-with-attachment.eml" http://localhost:3001/rfqs | python3 -m json.tool
+  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID> | python3 -m json.tool
   ```
   - **Expected:** 2 documents (`03-rfq-with-attachment.eml` and `attached-boq.pdf` with `parentDocumentId` pointing to the `.eml`), both `PARSED`.
 
@@ -118,8 +118,8 @@ curl -s -c /tmp/sales.cookies -X POST http://localhost:3001/auth/login \
 
 - **T3.5 (Password-protected PDF → `FAILED` once, no retries):**
   ```bash
-  curl -s -b /tmp/sales.cookies -F "file=@samples/06-password-protected.pdf" http://localhost:3001/rfqs
-  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID>
+  curl -s -b /tmp/sales.cookies -F "file=@samples/06-password-protected.pdf" http://localhost:3001/rfqs | python3 -m json.tool
+  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID> | python3 -m json.tool
   ```
   - **Expected:** Document reaches `status: "FAILED"` with `"PDF is password-protected or encrypted"`, and worker logs show only **1** attempt (no retries). *(Also test `samples/05-scanned-empty.pdf` to see a `needs_ocr` block!)*
 
@@ -133,7 +133,7 @@ curl -s -c /tmp/sales.cookies -X POST http://localhost:3001/auth/login \
   curl -i -b /tmp/sales.cookies -F "file=@samples/01-normal-rfq.pdf" http://localhost:3001/rfqs
   docker compose start redis
   # Wait ~5-10 seconds for the sweeper, then poll:
-  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID>
+  curl -s -b /tmp/sales.cookies http://localhost:3001/rfqs/<RFQ_ID> | python3 -m json.tool
   ```
   - **Expected:** Upload returns `202` even while Redis is stopped; after Redis restarts, the sweeper enqueues it and status becomes `PARSED`.
 
