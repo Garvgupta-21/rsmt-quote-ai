@@ -1,7 +1,8 @@
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PermanentParseError, type ParsedBlock, type ParseResult } from "./types.js";
 
 const MIN_TEXT_CHARS_PER_PAGE = 25;
+const HYBRID_OCR_TEXT_THRESHOLD = 200;
 
 /**
  * Extracts text layer page-by-page from a PDF.
@@ -30,13 +31,24 @@ export async function parsePdfBuffer(buffer: Buffer): Promise<ParseResult> {
         .replace(/\s+/g, " ")
         .trim();
 
+      const opList = await page.getOperatorList();
+      const hasEmbeddedImage = opList.fnArray.some(
+        (fn) =>
+          fn === OPS.paintImageXObject ||
+          fn === OPS.paintInlineImageXObject ||
+          fn === OPS.paintImageMaskXObject
+      );
+
       if (pageText.length < MIN_TEXT_CHARS_PER_PAGE) {
-        blocks.push({
-          blockId: `pdf-p${pageNum}-ocr`,
-          kind: "needs_ocr",
-          text: "[NEEDS_OCR] Page has insufficient selectable text layer",
-          location: { page: pageNum, needsOcr: true },
-        });
+        if (hasEmbeddedImage) {
+          blocks.push({
+            blockId: `pdf-p${pageNum}-ocr`,
+            kind: "needs_ocr",
+            text: "[NEEDS_OCR] Scanned page with embedded image and no selectable text",
+            location: { page: pageNum, needsOcr: true, hasEmbeddedImage: true },
+          });
+        }
+        // Blank spacer pages (< 25 chars and no image) are skipped to save OCR tokens
       } else {
         blocks.push({
           blockId: `pdf-p${pageNum}`,
@@ -44,6 +56,15 @@ export async function parsePdfBuffer(buffer: Buffer): Promise<ParseResult> {
           text: pageText,
           location: { page: pageNum },
         });
+
+        if (hasEmbeddedImage && pageText.length < HYBRID_OCR_TEXT_THRESHOLD) {
+          blocks.push({
+            blockId: `pdf-p${pageNum}-ocr`,
+            kind: "needs_ocr",
+            text: "[NEEDS_OCR] Page contains embedded image with low text density",
+            location: { page: pageNum, needsOcr: true, hasEmbeddedImage: true },
+          });
+        }
       }
     }
 

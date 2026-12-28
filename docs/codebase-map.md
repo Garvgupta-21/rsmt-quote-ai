@@ -46,6 +46,7 @@ status: active
 | `src/storage.ts` | Pluggable file storage interface + local disk implementation (blocks path traversal). | `StorageAdapter`, `LocalDiskStorageAdapter` (`save`, `read`, `exists`, `resolveSafePath`) | `apps/api` (`rfqs.ts`, `index.ts`) |
 | `src/queue.ts` | Shared BullMQ queue names, IDs-only job payloads, and hyphenated `jobId` builders. | `PARSE_DOCUMENT_QUEUE`, `EXTRACT_SPECS_QUEUE`, `buildParseJobId()`, `buildExtractJobId()` | `apps/api` (`queue.ts`), `apps/worker` |
 | `src/extraction.ts` | Evidence-first Zod contract (`evidence_quote` → `reason` → `raw_value` → `status`) for LLM output. | `SPEC_STATUSES`, `extractedSpecFieldSchema`, `extractedLineSchema`, `extractionResponseSchema` | `apps/worker`, `packages/core` |
+| `src/clarification.ts` | Issue codes, severities, line statuses, and Runtime Prompt B ambiguity Zod schema. | `ISSUE_CODES`, `LINE_STATUSES`, `ambiguityResponseSchema` | `packages/core`, `apps/worker`, `apps/api` |
 | `src/index.ts` | Barrel export + frozen list of 10 product families. | `PRODUCT_FAMILIES`, re-exports `env`, `logger`, `rbac`, `storage`, `queue`, `extraction` | `packages/db`, `packages/core`, `apps/api`, `apps/worker` |
 
 ---
@@ -56,13 +57,13 @@ status: active
 | File | Purpose (Plain English) | Key Functions / Tables | Called By |
 | :--- | :--- | :--- | :--- |
 | `drizzle.config.ts` | Drizzle Kit configuration pointing to `schema.ts` & `./drizzle`. | `dialect: "postgresql"`, `schema: "./src/schema.ts"` | `pnpm db:generate` |
-| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems` ([[Integer Paise]], `JSONB` + GIN, `vector(768)`), `customers`, `auditEvents`, `users`, `sessions`, `rfqs`, `rfqDocuments`, `documentBlocks`, `rfqLines`, `lineSpecs`, `llmCalls` | `apps/api`, `apps/worker`, `migrate.ts` |
+| `src/schema.ts` | [[Drizzle ORM]] SQL table definitions. | `catalogItems`, `customers`, `auditEvents`, `users`, `sessions`, `rfqs`, `rfqDocuments`, `documentBlocks`, `rfqLines`, `lineSpecs` (`previousValues`), `llmCalls`, `specIssues`, `clarifications` | `apps/api`, `apps/worker`, `migrate.ts` |
 | `src/client.ts` | Creates `pg.Pool` (max 10) and Drizzle DB instance. | `createDbPool()`, `createDb()` | `apps/api`, `migrate.ts`, `seed*.ts` |
 | `src/password.ts` | [[Argon2id]] password hashing & verification (kept out of `shared` for browser safety). | `hashPassword()` (64 MiB), `verifyPassword()` | `seed-users.ts`, `apps/api` (`auth.ts`) |
 | `src/migrate.ts` | Applies `.sql` files from `drizzle/` to PostgreSQL. | `runMigrations()` | `pnpm db:migrate` |
 | `src/seed.ts` | Idempotent 60-item catalog + 3-customer seed (`onConflictDoNothing`). | `seed()` | `pnpm db:seed` |
 | `src/seed-users.ts` | Idempotent 4-role demo user seed reading passwords from `.env`. | `seedUsers()` | `pnpm db:seed:users` |
-| `drizzle/0000_*.sql`–`0003_*.sql` | Generated PostgreSQL migration files. | `0000`: catalog/customers/audit; `0001`: `users`/`sessions`; `0002`: `rfqs`/`rfq_documents`/`document_blocks`; `0003`: `rfq_lines`/`line_specs`/`llm_calls` | `migrate.ts` |
+| `drizzle/0000_*.sql`–`0004_*.sql` | Generated PostgreSQL migration files. | `0000`: catalog/customers/audit; `0001`: `users`/`sessions`; `0002`: `rfqs`/`documents`/`blocks`; `0003`: `rfq_lines`/`line_specs`/`llm_calls`; `0004`: `spec_issues`/`clarifications` | `migrate.ts` |
 
 ---
 
@@ -75,6 +76,9 @@ status: active
 | `src/normalizer.ts` | Pure unit & spec normalizer (`"2 dozen"` → `24 pcs`, `"3 mtr"` → `3000 mm`, `"1.5 MT"` → `1500 kg`, `"M20x150"`). | `normalizeSpecValue()`, `parseCombinedDimension()` | `packages/core` (`evidence.ts`) |
 | `src/evidence.ts` | Verifies every `evidence_quote` literally appears in `block_id`, drops ungrounded specs, and flags `8.8`+`SS304` conflicts. | `verifyEvidenceQuote()`, `verifyAndEvaluateLine()`, `normalizeWhitespace()` | `apps/worker` (Phase 4D) |
 | `src/reconcile.ts` | Splits large Excel sheets into 25-row batches (keeping headers) and checks `rowsIn === linesOut`. | `chunkBlocksForExtraction()`, `reconcileRowCount()` | `apps/worker` (Phase 4D) |
+| `src/specDictionary.ts` | Data-driven Phase 0 Spec Dictionary for all 10 product families (required fields, bounds, options, whyMatters). | `SPEC_DICTIONARY` | `ruleEngine.ts` |
+| `src/ruleEngine.ts` | Deterministic rule engine checking `MISSING_FIELD`, `VAGUE_PRODUCT`, `CONFLICT`, `UNIT_UNCLEAR`, `OUT_OF_RANGE`. | `evaluateLineRules()` → `READY` / `NEEDS_CLARIFICATION` / `NEEDS_ENGINEER` | `apps/worker` (`extractWorker.ts`) |
+| `src/clarificationDraft.ts` | Formats open blockers into one grouped, numbered, multiple-choice email draft. | `buildClarificationDraft()` | `apps/worker` (`extractWorker.ts`) |
 | `src/index.ts` | Barrel export for `@rsmt/core`. | Re-exports `rbac`, `normalizer`, `evidence`, `reconcile` | `apps/api`, `apps/worker` |
 
 ---
@@ -92,7 +96,7 @@ status: active
 | `src/services/queue.ts`            | BullMQ producer + 1.5s timeout enqueue + `UPLOADED` sweeper for Redis outages.                                    | `createParseQueue()`, `enqueueParseDocument()`, `startUploadedSweeper()` (`T3.7`)                                                     | `routes/rfqs.ts`, `index.ts`                           |
 | `src/routes/health.ts`             | Real dependency health check with 1.5s timeouts (`200` or `503`).                                                 | `GET /health` (`publicRoute`)                                                                                                         | Load balancers / `T1.2`, `T1.3`                        |
 | `src/routes/auth.ts`               | Session login (rate-limited, `HttpOnly` cookie), logout, and current-user profile.                                | `POST /auth/login` (`loginLimiter`), `POST /auth/logout`, `GET /auth/me`                                                              | Clients / `T2.1`, `T2.6`                               |
-| `src/routes/rfqs.ts`               | Multipart upload (`202`), SHA-256 duplicate check (`(rfqId, sha256)` + 5-min `(userId, sha256)` double-click guard with `?force=true`), polling, blocks, extracted lines, and Engineer correction. | `POST /rfqs`, `GET /rfqs/:id`, `GET /rfqs/:id/documents/:docId/blocks`, `GET /rfqs/:id/lines`, `PATCH /rfqs/:id/lines/:lineId/specs/:field` | Clients / `T3.1`–`T4.7`                                |
+| `src/routes/rfqs.ts`               | Multipart upload (`202`), SHA-256 duplicate check, polling, blocks, extracted lines, Engineer corrections, clarifications, and assumptions. | `POST /rfqs`, `GET /rfqs/:id`, `GET /rfqs/:id/lines`, `GET /rfqs/:id/clarifications`, `PATCH .../clarifications/:clarId`, `POST .../assumptions` | Clients / `T3.1`–`T5.7`                                |
 | `src/routes/admin.ts`              | Admin audit viewer, live user role updater, and failed BullMQ job retry.                                          | `GET /admin/audit-events`, `PATCH /admin/users/:id/role`, `GET /admin/jobs/failed`, `POST /admin/jobs/:id/retry`                      | Admin / Manager / `T2.2`–`T2.4`                        |
 
 ---
@@ -122,6 +126,7 @@ status: active
 | File | Purpose (Plain English) | Key Rules | Called By |
 | :--- | :--- | :--- | :--- |
 | `extract-specs.v1.md` | Version 1 spec-extraction prompt with `<untrusted_rfq_blocks>` isolation. | Evidence-first field order; never invent missing specs | `loadPromptTemplate("v1")` |
+| `clarify-ambiguity.v1.md` | Runtime Prompt B for unsettled vague lines (e.g., `"200 beam forming support"`). | Proposes 2+ candidate interpretations with `evidence_quote` | `runAmbiguityCheckIfNeeded()` |
 
 ---
 

@@ -17,3 +17,20 @@ export {
   type ExtractionBlockInput,
   type ExtractionChunk,
 } from "./reconcile.js";
+export {
+  SPEC_DICTIONARY,
+  type FieldRuleDef,
+  type FamilyRuleDef,
+} from "./specDictionary.js";
+export {
+  evaluateLineRules,
+  type RuleSpecInput,
+  type DetectedIssue,
+  type LineRuleEvaluation,
+} from "./ruleEngine.js";
+export {
+  buildClarificationDraft,
+  type ClarificationIssueInput,
+  type ClarificationLineInput,
+  type ClarificationDraftResult,
+} from "./clarificationDraft.js";

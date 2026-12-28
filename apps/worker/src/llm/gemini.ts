@@ -1,5 +1,10 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import type { LlmAdapter, LlmExtractInput, LlmExtractResult } from "./adapter.js";
+import type {
+  LlmAdapter,
+  LlmAmbiguityInput,
+  LlmExtractInput,
+  LlmExtractResult,
+} from "./adapter.js";
 
 export class GeminiLlmAdapter implements LlmAdapter {
   readonly providerName = "gemini" as const;
@@ -66,6 +71,61 @@ export class GeminiLlmAdapter implements LlmAdapter {
 
     return {
       rawJsonText: response.text ?? "{\"lines\":[]}",
+      provider: "gemini",
+      model: this.model,
+      promptTokens,
+      completionTokens,
+      latencyMs,
+      costPaise,
+    };
+  }
+
+  async interpretAmbiguity(input: LlmAmbiguityInput): Promise<LlmExtractResult> {
+    const startMs = Date.now();
+    const userContent = `<untrusted_rfq_blocks>\n${JSON.stringify(
+      { description: input.description, block_id: input.blockId },
+      null,
+      2
+    )}\n</untrusted_rfq_blocks>`;
+
+    const response = await this.ai.models.generateContent({
+      model: this.model,
+      contents: userContent,
+      config: {
+        systemInstruction: input.systemPrompt,
+        responseMimeType: "application/json",
+        temperature: 0,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            interpretations: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  candidate_family: { type: Type.STRING },
+                  label: { type: Type.STRING },
+                  evidence_quote: { type: Type.STRING },
+                  block_id: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                },
+                required: ["candidate_family", "label", "evidence_quote", "reason"],
+              },
+            },
+            clarification_hint: { type: Type.STRING },
+          },
+          required: ["interpretations", "clarification_hint"],
+        },
+      },
+    });
+
+    const latencyMs = Date.now() - startMs;
+    const promptTokens = response.usageMetadata?.promptTokenCount ?? 0;
+    const completionTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
+    const costPaise = Math.max(1, Math.ceil((promptTokens + completionTokens * 3) / 1000));
+
+    return {
+      rawJsonText: response.text ?? "{\"interpretations\":[],\"clarification_hint\":\"\"}",
       provider: "gemini",
       model: this.model,
       promptTokens,

@@ -1,5 +1,10 @@
 import type { ExtractedLine, ExtractedSpecField } from "@rsmt/shared";
-import type { LlmAdapter, LlmExtractInput, LlmExtractResult } from "./adapter.js";
+import type {
+  LlmAdapter,
+  LlmAmbiguityInput,
+  LlmExtractInput,
+  LlmExtractResult,
+} from "./adapter.js";
 
 function spec(
   evidenceQuote: string,
@@ -24,15 +29,18 @@ function extractLineFromText(
 ): ExtractedLine[] {
   const results: ExtractedLine[] = [];
 
-  // Scenario: "M20 x 150 hex bolt gr 8.8 HDG - 1200 nos" (T4.2) or "M20 x 150 hex bolt, 8.8, SS304"
-  const hexMatch = text.match(/(M\d{1,3}\s*[xX×]\s*\d+)\s+hex\s+bolt([^|\n]*)/i);
-  if (hexMatch) {
+  // Scenario: "M20 x 150 hex bolt gr 8.8 HDG - 1200 nos" (T4.2) or "M20 bolt 8.8 SS304" (T5.3)
+  const hexMatch = text.match(/(M\d{1,3}(?:\s*[xX×]\s*\d+)?)\s*(?:hex\s+)?bolt([^|\n]*)/i);
+  if (hexMatch && !/anchor\s+bolt/i.test(text)) {
     const dimQuote = hexMatch[1]!;
+    const hasLength = /[xX×]/.test(dimQuote);
     const specs: Record<string, ExtractedSpecField> = {
-      itemType: spec("hex bolt", blockId, "Explicitly states hex bolt", "hex_bolt", "explicit"),
+      itemType: spec("bolt", blockId, "Explicitly states bolt", "hex_bolt", "explicit"),
       diameter: spec(dimQuote, blockId, "Metric diameter from dimension", dimQuote, "explicit"),
-      length: spec(dimQuote, blockId, "Length in mm from dimension", dimQuote, "explicit"),
     };
+    if (hasLength) {
+      specs.length = spec(dimQuote, blockId, "Length in mm from dimension", dimQuote, "explicit");
+    }
 
     const qtyDozen = text.match(/(\d+(?:\.\d+)?\s*(?:dozen|doz))/i);
     const qtyNos = text.match(/(\d[\d,]*\s*(?:nos|pcs|sets))/i);
@@ -42,7 +50,7 @@ function extractLineFromText(
       specs.quantity = spec(qtyNos[1]!, blockId, "Explicit quantity", qtyNos[1]!, "explicit");
     }
 
-    const gradeMatch = text.match(/((?:gr\.?\s*)?(?:8\.8|10\.9|4\.6|A2-70|SS\s*304|SS\s*316)(?:\s*,\s*(?:SS\s*304|SS\s*316|8\.8|10\.9))?)/i);
+    const gradeMatch = text.match(/((?:gr\.?\s*)?(?:8\.8|10\.9|4\.6|A2-70|SS\s*304|SS\s*316)(?:[\s,]*(?:SS\s*304|SS\s*316|8\.8|10\.9))?)/i);
     if (gradeMatch) {
       specs.grade = spec(gradeMatch[1]!, blockId, "Grade/material written in line", gradeMatch[1]!, "explicit");
     }
@@ -52,9 +60,37 @@ function extractLineFromText(
       specs.coating = spec(coatMatch[1]!, blockId, "Surface coating stated", coatMatch[1]!, "explicit");
     }
 
+    const bareLengthMatch = text.match(/\blength\s+(\d+(?:\.\d+)?)\b/i);
+    if (bareLengthMatch) {
+      specs.length = spec(bareLengthMatch[0]!, blockId, "Length written without unit", bareLengthMatch[1]!, "explicit");
+    }
+
     results.push({
       line_number: lineNumber,
       product_family: "hex_bolt_nut_washer",
+      description: text.slice(0, 120),
+      specs,
+    });
+    return results;
+  }
+
+  // Scenario: Customer reply "M24, 600 long, grade 8.8, HDG, J type" (T5.7)
+  if (/\bJ[\s-]*type\b/i.test(text) && /\bM\d{1,3}\b/i.test(text)) {
+    const specs: Record<string, ExtractedSpecField> = {};
+    const dia = text.match(/\b(M\d{1,3})\b/i);
+    if (dia) specs.diameter = spec(dia[1]!, blockId, "Diameter in reply", dia[1]!, "explicit");
+    const len = text.match(/\b(\d{2,4})\s*long\b/i);
+    if (len) specs.totalLength = spec(len[0]!, blockId, "Length in reply", `${len[1]} mm`, "explicit");
+    const gr = text.match(/\bgrade\s+(8\.8|10\.9|4\.6)\b/i);
+    if (gr) specs.grade = spec(gr[0]!, blockId, "Grade in reply", gr[1]!, "explicit");
+    const coat = text.match(/\b(HDG|ZP|Black)\b/i);
+    if (coat) specs.coating = spec(coat[1]!, blockId, "Coating in reply", coat[1]!, "explicit");
+    const shape = text.match(/\b(J[\s-]*type|L[\s-]*type)\b/i);
+    if (shape) specs.anchorShape = spec(shape[1]!, blockId, "Anchor shape in reply", shape[1]!.replace(/\s+/g, "-"), "explicit");
+
+    results.push({
+      line_number: lineNumber,
+      product_family: "foundation_anchor_bolt",
       description: text.slice(0, 120),
       specs,
     });
@@ -142,6 +178,66 @@ export class FakeLlmAdapter implements LlmAdapter {
       provider: "fake",
       model: "fake-recorded-v1",
       promptTokens: Math.ceil(JSON.stringify(input.blocks).length / 4),
+      completionTokens: Math.ceil(payload.length / 4),
+      latencyMs: Math.max(1, Date.now() - startMs),
+      costPaise: 1,
+    };
+  }
+
+  async interpretAmbiguity(input: LlmAmbiguityInput): Promise<LlmExtractResult> {
+    const startMs = Date.now();
+    const isBeamSupport = /beam\s+forming\s+support/i.test(input.description);
+    const quote = input.description;
+
+    const payload = JSON.stringify({
+      interpretations: isBeamSupport
+        ? [
+            {
+              candidate_family: "formwork_beam_support",
+              label: "Adjustable Telescopic Formwork Prop",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Customers often say 'beam forming support' when ordering adjustable steel props for concrete beam formwork.",
+            },
+            {
+              candidate_family: "formwork_beam_support",
+              label: "Cantilever Beam Support Bracket",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Could refer to fabricated steel brackets bolted to tunnel walls to hold formwork beams.",
+            },
+            {
+              candidate_family: "steel_rib",
+              label: "Tunnel Steel Rib Arch",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "In tunnel headings, permanent/temporary steel ribs are sometimes loosely called beam supports.",
+            },
+          ]
+        : [
+            {
+              candidate_family: "custom_fabricated_part",
+              label: "Custom Fabricated Steel Part (Drawing Required)",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Description does not match a standard catalog fastener.",
+            },
+            {
+              candidate_family: "formwork_beam_support",
+              label: "Standard Formwork / Beam Support",
+              evidence_quote: quote,
+              block_id: input.blockId,
+              reason: "Could be a standard shoring/formwork support item.",
+            },
+          ],
+      clarification_hint: "Ask the buyer which exact product type and load capacity/drawing applies.",
+    });
+
+    return {
+      rawJsonText: payload,
+      provider: "fake",
+      model: "fake-recorded-v1",
+      promptTokens: Math.ceil(input.description.length / 4),
       completionTokens: Math.ceil(payload.length / 4),
       latencyMs: Math.max(1, Date.now() - startMs),
       costPaise: 1,

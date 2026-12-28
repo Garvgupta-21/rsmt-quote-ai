@@ -166,6 +166,7 @@ export const rfqLines = pgTable(
     lineNumber: integer("line_number").notNull(),
     productFamily: text("product_family").notNull(),
     description: text("description").notNull(),
+    lineStatus: text("line_status").notNull().default("NEEDS_CLARIFICATION"),
     needsReview: boolean("needs_review").notNull().default(true),
     reviewReasons: jsonb("review_reasons").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -196,6 +197,11 @@ export const lineSpecs = pgTable(
     engineerNote: text("engineer_note"),
     correctedByUserId: uuid("corrected_by_user_id").references(() => users.id),
     correctedAt: timestamp("corrected_at", { withTimezone: true }),
+    // Append-only history when customer replies update open issues (T5.7)
+    previousValues: jsonb("previous_values")
+      .$type<Array<Record<string, unknown>>>()
+      .notNull()
+      .default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -220,4 +226,48 @@ export const llmCalls = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("llm_calls_rfq_idx").on(table.rfqId)]
+);
+
+export const specIssues = pgTable(
+  "spec_issues",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rfqId: uuid("rfq_id")
+      .notNull()
+      .references(() => rfqs.id, { onDelete: "cascade" }),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => rfqLines.id, { onDelete: "cascade" }),
+    fieldName: text("field_name"),
+    code: text("code").notNull(), // MISSING_FIELD | VAGUE_PRODUCT | CONFLICT | UNIT_UNCLEAR | OUT_OF_RANGE | ASSUMPTION
+    severity: text("severity").notNull(), // BLOCKER | WARNING
+    status: text("status").notNull().default("OPEN"), // OPEN | RESOLVED
+    message: text("message").notNull(),
+    evidence: jsonb("evidence").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    interpretations: jsonb("interpretations").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    resolvedByUserId: uuid("resolved_by_user_id").references(() => users.id),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("spec_issues_rfq_line_idx").on(table.rfqId, table.lineId)]
+);
+
+export const clarifications = pgTable(
+  "clarifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rfqId: uuid("rfq_id")
+      .notNull()
+      .references(() => rfqs.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("DRAFT"), // DRAFT | SENT
+    subject: text("subject").notNull(),
+    bodyText: text("body_text").notNull(),
+    editedByUserId: uuid("edited_by_user_id").references(() => users.id),
+    sentByUserId: uuid("sent_by_user_id").references(() => users.id),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("clarifications_rfq_idx").on(table.rfqId)]
 );
