@@ -38,6 +38,22 @@ export {
   type ExtractedLine,
   type ExtractionResponse,
 } from "./extraction.js";
+export {
+  ISSUE_CODES,
+  ISSUE_SEVERITIES,
+  LINE_STATUSES,
+  SPEC_ISSUE_STATUSES,
+  CLARIFICATION_STATUSES,
+  interpretationOptionSchema,
+  ambiguityResponseSchema,
+  type IssueCode,
+  type IssueSeverity,
+  type LineStatus,
+  type SpecIssueStatus,
+  type ClarificationStatus,
+  type InterpretationOption,
+  type AmbiguityResponse,
+} from "./clarification.js";
 
 export {
   PRODUCT_FAMILIES,
